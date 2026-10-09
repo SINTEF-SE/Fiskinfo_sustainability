@@ -3,9 +3,20 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.backends.backend_pdf import PdfPages
 import logging
+import math
 
 
-def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = None, fName = "", show = False):
+def fmtValue(v):
+    if v is None or math.isnan(v):
+        return "–"
+    if abs(v) >= 100:
+        return f"{v:.0f}"
+    elif abs(v) >= 1:
+        return f"{v:.1f}"
+    return f"{v:.2f}"
+
+
+def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = None, tourLabel = None, allTourLabel = None, fName = "", show = False):
     # --- Global styling ---
     plt.style.use("seaborn-v0_8-whitegrid")   # Modern seaborn-like style
     #plt.style.use("seaborn-v0_8-paper")   # Modern seaborn-like style
@@ -23,38 +34,26 @@ def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = N
         "lines.markersize": 8           # Marker size (circles, triangles) if used
     })
 
-    sDate = []
-    spanDays = x[0].daysTo(x[1])
-    spanMonth = int(spanDays/30)
+    # x = [(start, end), (start, end), ...]
+    xNew = [f"{s.toPython():%m/%y} - {e.toPython():%m/%y}" for s, e in x]
 
-    spanMonth -= 1
-    for date in x:
-         sDate.append(date.addMonths(-int(spanMonth)))
-    
     # --- Data ---
     y1 = y11[1: len(y11)]
-    if y21 != None:
+    if y21 is not None:
         y2 = y21[1: len(y21)]
-    
+
     width = 0.25
     dx = np.arange(len(x))
-    #dsDate = np.arange(len(sDate))
-    xT = [n.toPython() for n in x]
-    sDateT = [n.toPython() for n in sDate]
-    xl = np.array(xT)
-    sDatel = np.array(sDateT)
-    xf = [n.strftime("%m/%y") for n in xl]
-    sDatef = [n.strftime("%m/%y") for n in sDatel]          # format date label
-
-    xNew = []
-    i = 0
-    for date in xf:
-         xNew.append(sDatef[i] + " - " + xf[i])
-         i += 1
 
 
     # --- Figure ---
     fig, ax = plt.subplots(figsize=(8,5), constrained_layout=False)
+
+    # set maximum bar width
+    minSlots = 3  # bars never get wider than if there were 3 groups
+    nSlots = max(len(x), minSlots)
+    pad = (nSlots - len(x)) / 2
+    ax.set_xlim(-0.5 - pad, len(x) - 0.5 + pad)  # keeps the bars centred
  
     # Adjust the margins around the plot area
     plt.subplots_adjust(
@@ -72,43 +71,18 @@ def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = N
         # Single bar → centered on tick
         mBars = ax.bar(dx, y1, width=width, label="Min båt", color='red')     
 
-
-    for bar in mBars:
-        height = bar.get_height()
-        
-        if abs(height) >= 100:
-                label = f"{height:.0f}"
-        elif abs(height) >= 1:
-                label = f"{height:.1f}"
-        else:
-                label = f"{height:.2f}"
-
-        ax.text(
-            bar.get_x() + bar.get_width()/2,    # x-position (center of bar)
-            height,                             # y-position (top of bar)
-            label,                    # text (formatted)
-            ha='center', va='bottom',           # text alignment
-            fontsize=10                         # override base font size
-        )
-
+    # Value on top of the bars
+    ax.bar_label(mBars, labels=[fmtValue(v) for v in y1], padding=2, fontsize=10)
     if y21 is not None:
-        for bar in aBars:
-            height = bar.get_height()
+        ax.bar_label(aBars, labels=[fmtValue(v) for v in y2], padding=2, fontsize=10)
 
-            if abs(height) >= 100:
-                label = f"{height:.0f}"
-            elif abs(height) >= 1:
-                label = f"{height:.1f}"
-            else:
-                label = f"{height:.2f}"
-
-            ax.text(
-                bar.get_x() + bar.get_width()/2,    # x-position (center of bar)
-                height,                             # y-position (top of bar)
-                label,                    # text (formatted)
-                ha='center', va='bottom',           # text alignment
-                fontsize=10                         # override base font size
-            )
+    # Optional text inside the bars (e.g. number of trips)
+    if tourLabel is not None:
+        ax.bar_label(mBars, labels=[f"{t} turer" for t in tourLabel], label_type='center',
+                     color='white', fontsize=10, fontweight='bold', rotation=90)
+    if y21 is not None and allTourLabel is not None:
+        ax.bar_label(aBars, labels=[f"{t} turer" for t in allTourLabel], label_type='center',
+                     color='white', fontsize=10, fontweight='bold', rotation=90)
 
 
     # Labels & title
@@ -146,11 +120,12 @@ def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = N
     # Save high-resolution
     #fig.savefig("nice_figure.pdf")
 
+    if (fName != ""):
+        fig.savefig(fName, dpi=200) 
+
     if (show):         
         plt.show()
-    if (fName != ""):
-        plt.savefig(fName) 
-    plt.close()
+    plt.close(fig)
 
     return fig
 

@@ -56,15 +56,16 @@ ID_REF_VESSELS      = [1999001513, 2011054408, 2018101213, 2000013339, 201306349
 #---------------------------------------
 OUTDIR      = 'output/'
 CSV_FILE    = OUTDIR + "kpi_Report.csv" 
-JDSON_FILE  = OUTDIR + "kpi_Report.json"
+JSON_FILE  = OUTDIR + "kpi_Report.json"
 PDF_FILE    = OUTDIR + "kpi_Report.pdf"
 
 #-------------------------
 # Conversion factors
 #-------------------------
-CO2_FACTOR = 2.66              # kg CO2 / liter drivstoff
+CO2_FACTOR = 2.662             # kg CO2 / liter drivstoff (MGO) (Fra Enova omregningskalkulator)
 HOURS_IN_DAY = 24              # number of hours in a day
-NM = 1852                      # nautisk mil in meters
+NM = 1852                      # nautisk mil i meter
+KWH_FACTOR = 10.0548           # energi i kWh / liter drivstoff (MGO) (Fra Enova omregningskalkulator)
 
 #------------------------------------------------------------------------------
 # Approx. Price difference in NOK between normal diesel and marine diesel (MGO)

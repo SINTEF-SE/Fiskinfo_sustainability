@@ -2,6 +2,7 @@
 import json
 import logging
 from Options import*
+import math
 
 #--------------------------------------------
 # Helpers
@@ -79,7 +80,8 @@ def createJsonItem(kpi_data, nVessels, periodArray, dataList):
 
         for i in range(len(dataset_names)):
             dataset_name = dataset_names[i]
-            row[dataset_name] = cleaned_data[i][dateSpan]
+            value = cleaned_data[i][dateSpan]
+            row[dataset_name] = None if isinstance(value, float) and math.isnan(value) else value
 
         jsonArray.append(row)
 
@@ -91,15 +93,11 @@ def createJsonItem(kpi_data, nVessels, periodArray, dataList):
 
 def createJson(data, jsonFile):   
     """
-    Writes the given data to a JSON file and also returns the JSON string.
+    Writes the given data to a JSON file.
 
     - Saves 'data' to the file path given by jsonFile (UTF‑8, pretty‑printed)
-    - Returns the same data as a JSON string
-
-    Useful when you need both a saved JSON file and the JSON content in memory.
     """
     
-    json_data = json.dumps(data)
     with open(jsonFile, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
     
@@ -133,7 +131,7 @@ def json_to_csv(jsonData, toCsvFile):
 
             # Write table rows
             for item in dataArray:
-                row = ",".join(str(item[k]) for k in keys2)
+                row = ",".join("" if item[k] is None else str(item[k]) for k in keys2)
                 print(row, file=f)
 
         logging.info(f"CSV file saved: {toCsvFile}")

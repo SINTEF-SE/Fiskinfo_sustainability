@@ -2,18 +2,25 @@
 # kpi_module.py
 from typing import List, Optional, Any, Dict, Mapping, MutableMapping, Iterable
 import json
-import re
+import math
 from datetime import datetime, timezone
 from datafangst_client import DatafangstClient
 from Options import *
 import Endpoints as ep
 
+from gui_data import GUIData
 from utility import noVessels
+from datetime import date
+from PySide6.QtCore import QDate
 
 
 # ---------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------
+def _div(a: float, b: float) -> float:
+    """Safe division: returns nan when the denominator is zero."""
+    return a / b if b else math.nan
+
 def _new_client() -> DatafangstClient:
     """Create a fresh API client (reads token from env if not passed)."""
     return DatafangstClient()
@@ -70,38 +77,15 @@ def _safe_get_dict(d: Mapping[str, Any], key: str, default: Optional[Dict[str, A
 
 
 def _excludeTrips(myItems, allItems, sDate):
-    #Convert sDat to string
-    sDateString = sDate.toString("yyyy-MM-dd")
-    
-    #extract month number
-    m = re.search(r'\b(0?[1-9]|1[0-2])\b', sDateString)
-    if m:
-        ext_month = int(m.group(1))  
+    """Remove trips that end in the same month AND year as sDate."""
+    first = (sDate.year(), sDate.month())
 
-    new_myList = []
-    for tour in myItems:
-        eDateString = tour["end"]
-        #extract month number
-        m = re.search(r'\b(0?[1-9]|1[0-2])\b', eDateString)
-        if m:
-            thisMonth = int(m.group(1))
+    def keep(tour):
+        end = date.fromisoformat(tour["end"][:10])     # "yyyy-MM-dd"
+        return (end.year, end.month) != first
 
-        if (thisMonth != ext_month):
-            new_myList.append(tour)
-            
-    #print("oldLen: ", len(myItems), "newLen: ", len(new_myList))
-    new_allList = []
-    for tour in allItems:
-        eDateString = tour["end"]
-        #extract month number
-        m = re.search(r'\b(0?[1-9]|1[0-2])\b', eDateString)
-        if m:
-            thisMonth = int(m.group(1))
-
-        if (thisMonth != ext_month):
-            new_allList.append(tour)
-    
-    #print("oldLen: ", len(allItems), "newLen: ", len(new_allList))
+    new_myList  = [t for t in myItems  if keep(t)]
+    new_allList = [t for t in allItems if keep(t)]
     return new_myList, new_allList
 
 def _getTripHours(startString, endString):
@@ -124,7 +108,7 @@ def _parse_utc_z_strptime(s: str) -> datetime:
 # ---------------------------------------------------------------------
 # KPI: Calculate all KPIs
 # ---------------------------------------------------------------------
-def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], priceList: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def kpiCalculations(gd: GUIData, tripsArray: List[Dict[str, Any]], priceList: List[float]) -> dict[str, list]:
     
     """
         Calculates KPI metrics related to catch weight and catch value for a vessel
@@ -145,19 +129,23 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
     
         """
         
-    #-----------------------------------------------------------------------
-    # Define Lists for all the calculated data, the first value is the JSON key
-    #-----------------------------------------------------------------------
+    #----------------------------------------------------------------------------------------
+    # Define Lists for all the calculated data, the first value defined here is the JSON key
+    #----------------------------------------------------------------------------------------
     myEeoiList =                ["EEOI"]
     refEeoiList =               ["refEEOI"]
     myFuiList =                 ["FUI"]
     refFuiList =                ["refFUI"]
+    myCuiList =                 ["CUI"]
+    refCuiList =                ["refCUI"]
     myCatchList =               ["Fangst"]
     refCatchList =              ["refFangst"]
     myCatchValueList =          ["FangstVerdi"]
     refCatchValueList =         ["refFangstVerdi"]
     myFuelList =                ["Drivstofforbruk"]
     refFuelList =               ["refDrivstofforbruk"]
+    myEnergyList =              ["Energiforbruk"]
+    refEnergyList =             ["refEnergiforbruk"]
     myFuelCostList =            ["Drivstoffkostnad"]
     refFuelCostList =           ["refDrivstoffKostnad"]
     totCO2List =                ["TotaleCO2utslipp"]
@@ -227,23 +215,25 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
             tripHours = _getTripHours(startString, endString)
             sumHours += tripHours
             tripDistance = _safe_get_float(tur, 'distance')
-            sumWeightXdistance += tripWeight/1000*tripDistance/1852     # Aggregate over all tours
+            sumWeightXdistance += tripWeight/1000*tripDistance/NM     # Aggregate over all tours
 
-        eeoi = sumFuel*CO2_FACTOR/sumWeightXdistance*1000               #(kg CO2 / (ton*nm) → g CO2 / (ton*nm))
-        fui = sumFuel*CO2_FACTOR/sumWeight*1000                         #(kg CO2 / ton → g CO2 / ton)
+        energy = sumFuel*KWH_FACTOR/1000                                #(energi kWh -> MWh)
+        eeoi = _div(sumFuel*CO2_FACTOR, sumWeightXdistance)*1000               #(kg CO2 / (ton*nm) → g CO2 / (ton*nm))
+        fui = _div(sumFuel, sumWeight)*1000                                    #(liter / kg -> liter / ton )
+        cui = _div(sumFuel*CO2_FACTOR, sumWeight)*1000                         #(kg CO2e / kg  -> kg CO2e / ton)
         fuelCost = sumFuel * priceList[i]                               # Total fuel cost in the period
-        revPerTonWeight = (sumPrice - fuelCost) / sumWeight
-        revPerHour = (sumPrice - fuelCost) / sumHours
+        revPerTonWeight = _div((sumPrice - fuelCost), sumWeight)
+        revPerHour = _div((sumPrice - fuelCost), sumHours)
         totCO2 = sumFuel*CO2_FACTOR                             # Total Co2 in the period
-        CO2PerRevenue = totCO2 / sumPrice 
+        CO2PerRevenue = _div(totCO2, sumPrice) * 1000               # (kg CO2e / NOK  ->  g CO2e / NOK)
 
-        CO2PerTrip = sumFuel*CO2_FACTOR / noMyTrips             # average over all trips
-        weightPerTrip = sumWeight / noMyTrips                   # average over all trips
-        pricePerTrip = sumPrice / noMyTrips                     # average over all trips
-        daysPerTrip = sumHours/HOURS_IN_DAY/noMyTrips           # average over all trips
-        fuelPerTrip = sumFuel/noMyTrips                         # average over all trips
-        distancePerTrip = sumDistance / noMyTrips               # average over all trips
-        fuelCostPerTrip = fuelCost / noMyTrips                  # average over all trips
+        CO2PerTrip = _div(sumFuel*CO2_FACTOR, noMyTrips)             # average over all trips
+        weightPerTrip = _div(sumWeight, noMyTrips)                   # average over all trips
+        pricePerTrip = _div(sumPrice, noMyTrips)                     # average over all trips
+        daysPerTrip = _div(_div(sumHours, HOURS_IN_DAY), noMyTrips)           # average over all trips
+        fuelPerTrip = _div(sumFuel, noMyTrips)                         # average over all trips
+        distancePerTrip = _div(sumDistance, noMyTrips)               # average over all trips
+        fuelCostPerTrip = _div(fuelCost, noMyTrips)                  # average over all trips
                 
         allTrips = period[1]
         noAllTrips = len(allTrips)
@@ -269,28 +259,31 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
             endString = _safe_get_string(tur, 'end')
             refHours = _getTripHours(startString, endString)
             sumRefHours += refHours
-            sumRefWeightXdistance += tripRefWeight/1000*tripRefDistance/1852        # Aggregate over all tours
+            sumRefWeightXdistance += tripRefWeight/1000*tripRefDistance/NM        # Aggregate over all tours
         
+        ref_energy = sumRefFuel*KWH_FACTOR/1000                          #(energi kWh -> MWh)
         refFuelCost = sumRefFuel * priceList[i]
-        ref_eeoi = sumRefFuel*CO2_FACTOR/sumRefWeightXdistance*1000     #(kg CO2 / (ton*nm) → g CO2 / (ton*nm))
-        ref_fui = sumRefFuel*CO2_FACTOR/sumRefWeight*1000               #(kg CO2 / ton → g CO2 / ton)  
-        refRevPerTonWeight = (sumRefPrice - refFuelCost) / sumRefWeight
-        refRevPerHour = (sumRefPrice - refFuelCost) / sumRefHours
+        ref_eeoi = _div(sumRefFuel*CO2_FACTOR, sumRefWeightXdistance)*1000     #(kg CO2 / (ton*nm) → g CO2 / (ton*nm))
+        ref_fui = _div(sumRefFuel, sumRefWeight)*1000                          #(liter / ton)
+        ref_cui = _div(sumRefFuel*CO2_FACTOR, sumRefWeight)*1000               #(kg CO2 / ton)
+        refRevPerTonWeight = _div((sumRefPrice - refFuelCost),sumRefWeight)
+        refRevPerHour = _div((sumRefPrice - refFuelCost), sumRefHours)
         
-        refFuelCostPerTrip = refFuelCost / noAllTrips                   # average over all trips  
-        refFuelCost = sumRefFuel * priceList[i] / len(ID_REF_VESSELS)   # average over all trips
-        refFuelPerTrip = sumRefFuel/noAllTrips                          # average over all trips
-        refPricePerTrip = sumRefPrice / noAllTrips                      # average over all trips
-        refDaysPerTrip = sumRefHours/HOURS_IN_DAY/noAllTrips            # average over all trips
-        refDistancePerTrip = sumRefDistance / noAllTrips                # average over all trips
-        refCO2PerTrip = sumRefFuel*CO2_FACTOR / noAllTrips              # average over all trips
-        refWeightPerTrip = sumRefWeight / noAllTrips                    # average over all trips
+        refFuelCostPerTrip = _div(refFuelCost,noAllTrips)                   # average over all trips
+        refFuelCost = _div(sumRefFuel * priceList[i], len(ID_REF_VESSELS))   # average over all trips
+        refFuelPerTrip = _div(sumRefFuel, noAllTrips)                          # average over all trips
+        refPricePerTrip = _div(sumRefPrice, noAllTrips)                      # average over all trips
+        refDaysPerTrip = _div(_div(sumRefHours, HOURS_IN_DAY), noAllTrips)            # average over all trips
+        refDistancePerTrip = _div(sumRefDistance, noAllTrips)                # average over all trips
+        refCO2PerTrip = _div(sumRefFuel*CO2_FACTOR, noAllTrips)              # average over all trips
+        refWeightPerTrip = _div(sumRefWeight, noAllTrips)                    # average over all trips
          
-        refTotCO2 = sumRefFuel*CO2_FACTOR / len(ID_REF_VESSELS) #Average over all vessels in ref group
-        sumRefWeight = sumRefWeight / len(ID_REF_VESSELS)       #Average over all vessels in ref group
-        sumRefPrice = sumRefPrice / len(ID_REF_VESSELS)         #Average over all vessels in ref group
-        sumRefFuel = sumRefFuel / len(ID_REF_VESSELS)           #Average over all vessels in ref group
-        refCO2PerRevenue = refTotCO2 / sumRefPrice      
+        refTotCO2 = _div(sumRefFuel*CO2_FACTOR, len(ID_REF_VESSELS)) #Average over all vessels in ref group
+        sumRefWeight = _div(sumRefWeight, len(ID_REF_VESSELS))       #Average over all vessels in ref group
+        sumRefPrice = _div(sumRefPrice, len(ID_REF_VESSELS))         #Average over all vessels in ref group
+        sumRefFuel = _div(sumRefFuel, len(ID_REF_VESSELS))           #Average over all vessels in ref group
+        ref_energy = _div(ref_energy, len(ID_REF_VESSELS))           #Average over all vessels in ref group
+        refCO2PerRevenue = _div(refTotCO2, sumRefPrice) * 1000       #(kg CO2e / NOK  ->  g CO2e / NOK)
 
         #--------------------------------------------------
         # Append all results to lists
@@ -298,7 +291,9 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
         myEeoiList.append(eeoi)                 
         refEeoiList.append(ref_eeoi)
         myFuiList.append(fui)     
-        refFuiList.append(ref_fui)   
+        refFuiList.append(ref_fui) 
+        myCuiList.append(cui)     
+        refCuiList.append(ref_cui)   
         myCatchList.append(sumWeight / 1000)                                #(kg → tons)
         refCatchList.append(sumRefWeight / 1000)                            #(kg → tons)
         myCatchValueList.append(sumPrice / 1000 / 1000)                     #(NOK → million NOK)
@@ -307,6 +302,8 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
         refFuelList.append(sumRefFuel / 1000)                               #(Liter → kLiter)
         myFuelCostList.append(fuelCost / 1000 / 1000)                       #(NOK → mill NOK)
         refFuelCostList.append(refFuelCost / 1000 / 1000)                   #(NOK → mill NOK)
+        myEnergyList.append(energy)     
+        refEnergyList.append(ref_energy) 
         myCO2PerTripList.append(CO2PerTrip / 1000)                          #(kg → tons)
         refCO2PerTripList.append(refCO2PerTrip / 1000)                      #(kg → tons)
         totCO2List.append(totCO2 / 1000)                                    #(kg → tons)
@@ -323,8 +320,8 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
         refDaysPerTripList.append(refDaysPerTrip)
         fuelPerTripList.append(fuelPerTrip / 1000)                          #(Liter → kLiter)
         refFuelPerTripList.append(refFuelPerTrip / 1000)                    #(Liter → kLiter)
-        distancePerTripList.append(distancePerTrip / NM)                    # (meter -> nautisk mil)
-        refDistancePerTripList.append(refDistancePerTrip / NM)              # (meter -> nautisk mil)
+        distancePerTripList.append(distancePerTrip/NM)                    # (meter -> nautisk mil)
+        refDistancePerTripList.append(refDistancePerTrip/NM)              # (meter -> nautisk mil)
         myRevPerTonWeightList.append(revPerTonWeight)                       #(1000 NOK / tonn)
         refRevPerTonWeightList.append(refRevPerTonWeight)                    #(1000 NOK / tonn)
         myRevPerHourList.append(revPerHour / 1000)                          #(NOK → 1000 NOK)
@@ -344,6 +341,8 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
     resultDict.update({"refCatchValueList":         refCatchValueList})
     resultDict.update({"myFuelList":                myFuelList})
     resultDict.update({"refFuelList":               refFuelList})
+    resultDict.update({"myEnergyList":              myEnergyList})
+    resultDict.update({"refEnergyList":             refEnergyList})
     resultDict.update({"myFuelCostList":            myFuelCostList})
     resultDict.update({"refFuelCostList":           refFuelCostList})
     resultDict.update({"totCO2List":                totCO2List})
@@ -368,6 +367,8 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
     resultDict.update({"refEeoiList":               refEeoiList})
     resultDict.update({"myFuiList":                 myFuiList})
     resultDict.update({"refFuiList":                refFuiList})
+    resultDict.update({"myCuiList":                 myCuiList})
+    resultDict.update({"refCuiList":                refCuiList})
     resultDict.update({"myRevPerTonWeightList":     myRevPerTonWeightList})
     resultDict.update({"refRevPerTonWeightList":    refRevPerTonWeightList})
     resultDict.update({"myRevPerHourList":          myRevPerHourList})
@@ -391,7 +392,7 @@ def kpiCalculations(gd: List[Dict[str, Any]], tripsArray: List[Dict[str, Any]], 
 #   myTrips dictionary and refGroupTrips dictionary
 # ---------------------------------------------------------------------
 
-def getAllTripsInPeriods(endpoint: str, gd: List[Dict[str, Any]], periodArray: List[Dict[str, Any]] ) -> None:
+def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDate, QDate]] ) -> tuple[int, list]:
     page_size = 100
     dataSet = []
     maxNoVessels = 0
@@ -405,11 +406,13 @@ def getAllTripsInPeriods(endpoint: str, gd: List[Dict[str, Any]], periodArray: L
 
         # Set start date one month earlier to include trips that have started in prevoious period
         sDate = dateTuple[0].addMonths(-1)
+        print("startDate: ", sDate)
+        print("endDate: ", dateTuple[1])
 
         #lengthGroup = getLenghtGroups(gd.lengthG)
-        
+
+        client = _new_client()
         while True:
-            client = _new_client()
             page = client.get(
                 endpoint, sDate=sDate, eDate=dateTuple[1],
                 vesselGroups=gd.lengthG, gearGroups=gd.gearG,
@@ -433,7 +436,6 @@ def getAllTripsInPeriods(endpoint: str, gd: List[Dict[str, Any]], periodArray: L
         all_items: List[Dict[str, Any]] = []
 
         while True:
-            client = _new_client()
             page = client.get(
                 endpoint, sDate=sDate, eDate=dateTuple[1],
                 vesselGroups=gd.lengthG, gearGroups=gd.gearG,
@@ -453,10 +455,15 @@ def getAllTripsInPeriods(endpoint: str, gd: List[Dict[str, Any]], periodArray: L
         periodNoVessels = noVessels(all_items)
         if (periodNoVessels > maxNoVessels):
             maxNoVessels = periodNoVessels
-        
-        # Now we must exclude trips that both started and ended in the month before our period starts
+
+        a = len(my_items)
+        print("Date: ", dateTuple)
+        print("Antall turer før ekskludering: ", a)
+        # Now we must exclude trips that ended in the month before our period starts
         myNewItems, allNewItems = _excludeTrips(my_items, all_items, sDate)
-        
+
+        a = len(myNewItems)
+        print ("Antall turer etter ekskludering: ", a)
         dataSet.append((myNewItems, allNewItems))
     
     return maxNoVessels, dataSet

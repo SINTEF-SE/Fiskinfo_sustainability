@@ -1,433 +1,113 @@
 from plot_helpers import save_figs_to_pdf, plot
 from reports import createJsonItem, createJson, json_to_csv
 from Options import*
+import logging
+import os
 
-def plot_kpi(x, myValue, refValue, title, yLabel, nVessels, text, fname, showRefG):
-    if showRefG:
-        return plot(
-            x, myValue, refValue, title, yLabel, text,
-            label=f"Referanse\n{nVessels} båter",
-            fName=fname
-        )
-    else:
-        return plot(
-            x, myValue,
-            title=title,
-            yLabel=yLabel,
-            text=text,
-            label=f"Referanse\n{nVessels} båter",
-            fName=fname
-        )
+#---------------------------------------------------------------------------------------------
+# Plot definitions, plotted in this order. Each entry:
+#   (checkbox, png file, title, y-label, my key, ref key, show number of trips in bars)
+# {months} in the title is replaced by the aggregation span. \n\n pushes the title upwards.
+#---------------------------------------------------------------------------------------------
+PLOTS = [
+    ("eeoi",     "eeoi",                        "EEOI aggregert over {months} måneder",
+                 "EEOI",                        "myEeoiList",            "refEeoiList",              False),
+    ("fui",      "fui",                         "Fuel Use Intensity aggregert over {months} måneder",
+                 "Liter / tonn fangst",         "myFuiList",             "refFuiList",               False),
+    ("fui",      "cui",                         "Carbon Use Intensity aggregert over {months} måneder",
+                 "kg CO2e / tonn fangst",       "myCuiList",             "refCuiList",               False),
+    ("catch",    "fangst",                      "Fangst aggregert over {months} måneder",
+                 "Tonn",                        "myCatchList",           "refCatchList",             False),
+    ("catch",    "fangstPerTur",                "Gj. snittlig fangst per tur, {months} mnd perioder",
+                 "Tonn",                        "weightPerTripList",     "refWeightPerTripList",     True),
+    ("catch",    "fangstVerdi",                 "Fangstverdi aggregert over {months} måneder",
+                 "mill. NOK",                   "myCatchValueList",      "refCatchValueList",        False),
+    ("catch",    "fangstVerdiPerTur",           "Gj. snittlig fangstverdi per tur, {months} mnd perioder",
+                 "mill. NOK",                   "catchValuePerTripList", "refCatchValuePerTripList", True),
+    ("fuel",     "bunkersForbruk",              "Drivstofforbruk aggregert over {months} måneder",
+                 "1000 liter",                  "myFuelList",            "refFuelList",              False),
+    ("fuel",     "bunkersPerTur",               "Gj. snittlig drivstofforbruk per tur, {months} mnd perioder",
+                 "1000 liter",                  "fuelPerTripList",       "refFuelPerTripList",       True),
+    ("fuelcost", "bunkersKostnad",              "Drivstoffkostnad aggregert over {months} måneder",
+                 "mill. NOK",                   "myFuelCostList",        "refFuelCostList",          False),
+    ("fuelcost", "bunkersKostnadPerTur",        "Gj. snittlig drivstoffkostnad per tur, {months} måneder",
+                 "mill. NOK",                   "fuelCostPerTripList",   "refFuelCostPerTripList",   True),
+    ("revenue",  "RelativFortjenestePerFangst", "Relativ fortjeneste per tonn fangst, {months} mnd perioder",
+                 "1000 NOK",                    "myRevPerTonWeightList", "refRevPerTonWeightList",   False),
+    ("revenue",  "RelativFortjenestePerTime",   "Relativ fortjeneste per time, {months} mnd perioder",
+                 "1000 NOK",                    "myRevPerHourList",      "refRevPerHourList",        False),
+    ("co2",      "co2PerTur",                   "Gj. snittlig CO2e utslipp per tur, {months} mnd perioder",
+                 "Tonn CO2e",                   "myCO2PerTripList",      "refCO2PerTripList",        True),
+    ("co2",      "totalCo2Utslipp",             "Totale CO2e utslipp i perioden, {months} mnd perioder",
+                 "Tonn CO2e",                   "totCO2List",            "refTotCO2List",            False),
+    ("dhd",      "dagerPerTur",                 "Gj. snittlig antall dager per tur, {months} mnd perioder",
+                 "Dager",                       "daysPerTripList",       "refDaysPerTripList",       True),
+    ("dhd",      "distansePerTur",              "Gj. snittlig seilt distanse per tur, {months} mnd perioder",
+                 "Nautiske mil",                "distancePerTripList",   "refDistancePerTripList",   True),
+    ("vsme",     "UtslippPerSlagsinntekt",      "Totale utslipp delt på salgsinntekt (VSME krav), {months} mnd perioder",
+                 " g CO2e / NOK",               "myCO2PerRevenueList",   "refCO2PerRevenueList",     False),
+    ("vsme",     "energi",                      "Energiforbruk (VSME krav), {months} mnd perioder",
+                 "MWh",                         "myEnergyList",          "refEnergyList",            False),
+]
+
+# TODO: Plot gjennomsnittlig aktive fisketimer per tur.
+# Finn start og stopp tid for alle hal på en tur og summer for å finne totaltid per tur.
+# Legg sammen alle turer i perioden.
+
+
+def plot_kpi(x, myValue, refValue, title, yLabel, nVessels, text, tourLabel = None, allTourLabel = None, fname = "", showRefG = False):
+    return plot(
+        x, myValue,
+        refValue if showRefG else None,
+        title=title,
+        yLabel=yLabel,
+        text=text,
+        label=f"Referanse\n{nVessels} båter",
+        tourLabel = tourLabel,
+        allTourLabel = allTourLabel if showRefG else None,
+        fName=fname
+    )
 
 def createPlots(result, kpiData, text, checkBox, toPdfFile, toJsonFile, toCsvFile):
+    os.makedirs(OUTDIR, exist_ok=True)      # output/ is in .gitignore, so it is missing in a fresh clone
+    for path in (toPdfFile, toJsonFile, toCsvFile):
+        folder = os.path.dirname(path)
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+
     figList = []
     jsonCsvDataList = []
-    periodArray = result["periods"]
-    nVessels = result["nVessels"]
     kpi_results = result["kpi"]
-    span = kpiData.span
-
-    endDateList = []
-    for i in periodArray:
-        endDateList.append(i[1])
+    dateList = [(p[0], p[1]) for p in result["periods"]]
 
     #--------------------------------------
-    # Plot EEOI per periode
+    # Plot all KPIs selected in the GUI
     #--------------------------------------
-    if checkBox.eeoi:
-        toPngFile = OUTDIR + "eeoi"
-        title = ("EEOI aggregert over {months} måneder\n\n").format(months=span)    # Add \n\n to push the title upwards
-        yLabel = "EEOI"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myEeoiList"], 
-            kpi_results.get("refEeoiList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myEeoiList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refEeoiList"]) 
+    for box, fileName, title, yLabel, myKey, refKey, showTrips in PLOTS:
+        if not getattr(checkBox, box):
+            continue
 
-    #------------------------------------
-    # Plot FUI per periode
-    #------------------------------------
-    if checkBox.fui:
-        toPngFile = OUTDIR + "fui"
-        title = ("FUI aggregert over {months} måneder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "FUI"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myFuiList"], 
-            kpi_results.get("refFuiList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
+        fig = plot_kpi(dateList,
+            kpi_results[myKey],
+            kpi_results.get(refKey),
+            title = title.format(months=kpiData.span) + "\n\n",
+            yLabel = yLabel,
+            nVessels = result["nVessels"],
+            text = text,
+            tourLabel = result["nTrips"] if showTrips else None,
+            allTourLabel = result["allTrips"] if showTrips else None,
+            fname = OUTDIR + fileName,
+            showRefG = checkBox.showRefG
         )
         figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myFuiList"])
+        jsonCsvDataList.append(kpi_results[myKey])
         if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refFuiList"]) 
+            jsonCsvDataList.append(kpi_results[refKey])
 
-    #------------------------------------
-    # Plot total Fangst per periode
-    #------------------------------------
-    if checkBox.catch:
-        toPngFile = OUTDIR + "fangst"
-        title = ("Fangst aggregert over {months} måneder\n\n").format(months=span)      # Add \n\n to push the title upwards
-        yLabel = "Tonn"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myCatchList"], 
-            kpi_results.get("refCatchList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myCatchList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refCatchList"]) 
-    
-    #------------------------------------
-    # Plot gjennomsnittlig Fangst per tur
-    #------------------------------------
-        toPngFile = OUTDIR + "fangstPerTur"
-        title = ("Gj. snittlig fangst per tur, {months} mnd perioder\n\n").format(months=span)      # Add \n\n to push the title upwards
-        yLabel = "Tonn"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["weightPerTripList"], 
-            kpi_results.get("refWeightPerTripList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["weightPerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refWeightPerTripList"]) 
-
-
-    #------------------------------------
-    # Plot total Fangstverdi per periode
-    #------------------------------------
-        toPngFile = OUTDIR + "fangstVerdi"
-        title = ("Fangstverdi aggregert over {months} måneder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "mill. NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myCatchValueList"], 
-            kpi_results.get("refCatchValueList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myCatchValueList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refCatchValueList"]) 
-        
-    
-    #-----------------------------------------
-    # Plot gjennomsnittlig Fangstverdi per tur
-    #-----------------------------------------
-        toPngFile = OUTDIR + "fangstVerdiPerTur"
-        title = ("Gj. snittlig fangstverdi per tur, {months} mnd perioder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "mill. NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["catchValuePerTripList"], 
-            kpi_results.get("refCatchValuePerTripList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["catchValuePerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refCatchValuePerTripList"]) 
-
-    #-----------------------------------------
-    # Plot Drivstofforbruk per periode
-    #-----------------------------------------
-    if checkBox.fuel:
-        toPngFile = OUTDIR + "bunkersForbruk"
-        title = ("Drivstofforbruk aggregert over {months} måneder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "1000 liter"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myFuelList"], 
-            kpi_results["refFuelList"], 
-            title,
-            yLabel,
-            nVessels, 
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myFuelList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refFuelList"]) 
-    
-        #-----------------------------------------
-        # Plot gjennomsnittlig drivstofforbruk per tur
-        #-----------------------------------------
-        toPngFile = OUTDIR + "bunkersPerTur"
-        title = ("Gj. snittlig drivstofforbruk per tur, {months} mnd perioder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "1000 liter"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["fuelPerTripList"], 
-            kpi_results.get("refFuelPerTripList"), 
-            title,
-            yLabel,
-            nVessels, 
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["fuelPerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refFuelPerTripList"]) 
-
-    #-----------------------------------------
-    # Plot Drivstoffkostnad per periode
-    #-----------------------------------------
-    if checkBox.fuelcost:
-        toPngFile = OUTDIR + "bunkersKostnad"
-        title = ("Drivstoffkostnad aggregert over {months} måneder\n\n").format(months=span)        # Add \n\n to push the title upwards
-        yLabel = "mill. NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myFuelCostList"], 
-            kpi_results["refFuelCostList"], 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myFuelCostList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refFuelCostList"]) 
-
-    #-----------------------------------------
-    # Plot gjennomsnittlig Drivstoffkostnad per tur
-    #-----------------------------------------
-        toPngFile = OUTDIR + "bunkersKostnadPerTur"
-        title = ("Gj. snittlig drivstoffkostnad per tur, {months} måneder\n\n").format(months=span)        # Add \n\n to push the title upwards
-        yLabel = "mill. NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["fuelCostPerTripList"], 
-            kpi_results.get("refFuelCostPerTripList"), 
-            title,
-            yLabel,
-            nVessels, 
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["fuelCostPerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refFuelCostPerTripList"]) 
-
-    #--------------------------------------------------------------------------------
-    # Plot gjennomsnittlig drivstoffkostnad for fangstaktive døgn, gj.snitt per tur
-    #--------------------------------------------------------------------------------
-    # Hva er fangstaktivt døgn?
-
-    #-----------------------------------------
-    # Plot relativ fortjeneste per tonn drivstoff
-    #-----------------------------------------
-    if checkBox.revenue:
-        toPngFile = OUTDIR + "RelativFortjenestePerFangst"
-        title = ("Relativ fortjeneste per tonn fangst, {months} mnd perioder\n\n").format(months=span)     # Add \n\n to push the title upwards'
-        yLabel = "1000 NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myRevPerTonWeightList"], 
-            kpi_results.get("refRevPerTonWeightList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myRevPerTonWeightList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refRevPerTonWeightList"]) 
-
-    #-----------------------------------------
-    # Plot relativ fortjeneste per time
-    #-----------------------------------------
-        toPngFile = OUTDIR + "RelativFortjenestePerTime"
-        title = ("Relativ fortjeneste per time, {months} mnd perioder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "1000 NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myRevPerHourList"], 
-            kpi_results.get("refRevPerHourList"), 
-            title,
-            yLabel,
-            nVessels, 
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myRevPerHourList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refRevPerHourList"]) 
-    
-    #-----------------------------------------
-    # Plot gjennomsnittlig CO2 per tur
-    #-----------------------------------------
-    if checkBox.co2:
-        toPngFile = OUTDIR + "co2PerTur"
-        title = ("Gj. snittlig CO2 utslipp per tur, {months} mnd perioder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "Tonn CO2"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myCO2PerTripList"], 
-            kpi_results.get("refCO2PerTripList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["myCO2PerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refCO2PerTripList"]) 
-
-        #-----------------------------------------
-        # Plot total CO2 per tur
-        #-----------------------------------------
-        toPngFile = OUTDIR + "totalCo2Utslipp"
-        title = ("Totale CO2 utslipp i perioden, {months} mnd perioder\n\n").format(months=span)     # Add \n\n to push the title upwards
-        yLabel = "Tonn CO2"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["totCO2List"], 
-            kpi_results.get("refTotCO2List"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["totCO2List"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refTotCO2List"]) 
-
-
-    #-----------------------------------------
-    # Plot gjennomsnittlig antall dager per tur
-    #-----------------------------------------
-    if checkBox.dhd:
-        toPngFile = OUTDIR + "dagerPerTur"
-        title = ("Gj. snittlig antall dager per tur, {months} mnd perioder\n\n").format(months=span)        # Add \n\n to push the title upwards
-        yLabel = "Dager"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["daysPerTripList"], 
-            kpi_results.get("refDaysPerTripList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["daysPerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refDaysPerTripList"]) 
-
-        #-----------------------------------------
-        # Plot gjennomsnittlig seilt distanse per tur
-        #-----------------------------------------
-        toPngFile = OUTDIR + "distansePerTur"
-        title = ("Gj. snittlig seilt distanse per tur, {months} mnd perioder\n\n").format(months=span)      # Add \n\n to push the title upwards
-        yLabel = "Nautiske mil"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["distancePerTripList"], 
-            kpi_results.get("refDistancePerTripList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["distancePerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refDistancePerTripList"]) 
-
-    #-----------------------------------------
-    # Plot CO2 utslipp per salgsinntekt (VSME krav)
-    #-----------------------------------------
-    if checkBox.vsme:
-        toPngFile = OUTDIR + "UtslippPerSlagsinntekt"
-        title = ("Totale utslipp delt på salgsinntekt (VSME krav), {months} mnd perioder\n\n").format(months=span)        # Add \n\n to push the title upwards
-        yLabel = "CO2 / NOK"
-        
-        fig = plot_kpi(endDateList, 
-            kpi_results["myCO2PerRevenueList"], 
-            kpi_results.get("refCO2PerRevenueList"), 
-            title, 
-            yLabel,
-            nVessels,
-            text,
-            toPngFile,
-            checkBox.showRefG
-        )
-        figList.append(fig)
-        jsonCsvDataList.append(kpi_results["daysPerTripList"])
-        if checkBox.showRefG:
-            jsonCsvDataList.append(kpi_results["refDaysPerTripList"]) 
-    
-    #-----------------------------------------
-    # Plot gjennomsnittlig aktive fisketimer per tur
-    #-----------------------------------------
-    # Finn start og stopp tid for alle hal på en tur og summer for å finne totaltid per tur
-    # Legg sammen alle turer i perioden
-
+    # Nothing selected → nothing to save (createJsonItem needs at least one data list)
+    if not figList:
+        logging.warning("Ingen KPI valgt, ingen filer lagret")
+        return
 
     #-------------------------------------------
     # Save all plotted figures to a pdf file
@@ -450,7 +130,3 @@ def createPlots(result, kpiData, text, checkBox, toPdfFile, toJsonFile, toCsvFil
     jsonDict = createJsonItem(kpiData, result["nVessels"], result["periods"], jsonCsvDataList)
     createJson(jsonDict, toJsonFile)
     json_to_csv(jsonDict, toCsvFile)
-
-
-        
-        

@@ -1,13 +1,9 @@
 from PySide6.QtCore import QModelIndex, Qt, QSize
 from PySide6.QtGui import QStandardItem, QFontMetrics, QStandardItemModel
 from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QWidget,
     QComboBox,
     QStyledItemDelegate, 
     QSizePolicy,
-    QPushButton
 )
 
 # Helper classes for gui setup
@@ -151,7 +147,7 @@ class MultiComboBox(QComboBox):
         super().showPopup()
 
 
-class CustomTitleBar(QWidget):
+'''class CustomTitleBar(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.layout = QHBoxLayout(self)
@@ -175,4 +171,4 @@ class CustomTitleBar(QWidget):
         self.layout.addWidget(self.close_btn)
 
         # You'd connect these buttons to slots to control the parent window
-        # self.close_btn.clicked.connect(self.parent().close)
+        # self.close_btn.clicked.connect(self.parent().close)'''

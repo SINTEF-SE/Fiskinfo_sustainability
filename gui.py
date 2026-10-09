@@ -5,8 +5,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtCore import QSize, QDate, Qt, QThread
-from dataclasses import dataclass
 import json
+from gui_data import GUIData, checkBoxes
 from gui_helpers import MultiComboBox
 from datafangst_client import DatafangstClient
 from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group
@@ -24,31 +24,7 @@ def _safe_int(text: str, default: int = 0) -> int:
         return int(text)
     except Exception:
         return default
-    
 
-@dataclass(frozen=True)
-class GUIData:
-    endDate: QDate
-    lengthG: list[str]
-    gearG: list[str]
-    specG: list[str]
-    locG: list[str]
-    span: int
-    noPeriods: int
-
-@dataclass(frozen = True)
-class checkBoxes:
-    eeoi: bool
-    fui: bool
-    catch: bool
-    fuel: bool
-    fuelcost: bool
-    revenue: bool
-    co2: bool
-    dhd: bool
-    vsme: bool
-    showRefG: bool
-    
 
 
 class MainWindow(QMainWindow):
@@ -58,6 +34,7 @@ class MainWindow(QMainWindow):
         # -------------------------
         # Basic state
         # -------------------------
+        self.vesselId = ID_MY_VESSEL
         self.inputHasChanged = True
         self.nVessels = 0
         self.actionText = ""
@@ -372,6 +349,7 @@ class MainWindow(QMainWindow):
         # -------------------------
         # Toolbar & Menus
         # -------------------------
+        # Create a yellow line at the top
         toolbar = QToolBar("My main toolbar")
         #toolbar.setStyleSheet("QToolBar { background-color: black; color: black; }")
         toolbar.setStyleSheet(f"QToolBar {{ background-color: {BG_BUTTON_COL}; color: black; }}")
@@ -462,7 +440,7 @@ class MainWindow(QMainWindow):
         pef_menu.addAction(pef_action)
 
         # shared client
-        self.client = DatafangstClient(self)
+        self.client = DatafangstClient(None)
         self.client.progress.connect(self.outTextEdit.append)
 
     # ---------------------------------
@@ -610,6 +588,10 @@ class MainWindow(QMainWindow):
             append_csv=self.appendCsv.isChecked()
         )
         self.printout(response)
+        if (response is not None):
+            self.outTextEdit.append(f"Antall turer: {len(response)}")
+
+
 
     def getAvTripBenchmarks_button_clicked(self):
         toCsvFile = "output/avTripBenchmarks.csv" if self.storeCsv.isChecked() else ""
@@ -705,6 +687,13 @@ class MainWindow(QMainWindow):
     # KPI calculate button handler
     # -------------------------
     def kpi_button_clicked(self):
+        # At least one KPI must be selected, otherwise there is nothing to plot or save
+        kpiBoxes = [self.eeoi, self.fui, self.catch, self.fuel, self.fuelcost,
+                    self.revenue, self.co2, self.dhd, self.vsme]
+        if not any(box.isChecked() for box in kpiBoxes):
+            QMessageBox.information(self, "Beregn KPI", "Velg minst én KPI som skal beregnes.")
+            return
+
         # Get CheckBox states
         self.myCheckBoxes = checkBoxes(
             self.eeoi.isChecked(),
@@ -726,6 +715,7 @@ class MainWindow(QMainWindow):
                 return
             self._busy = True
             self.calcButton.setDown(True)
+            self.setInputChanged(False)
 
             self.outTextEdit.append("Starter KPI-beregning…")
             # Build KPI input
@@ -755,6 +745,11 @@ class MainWindow(QMainWindow):
             self._kpiWorker.finished.connect(self._kpiWorker.deleteLater)
             self._kpiThread.finished.connect(self._kpiThread.deleteLater)
 
+            self._kpiWorker.error.connect(self._kpiThread.quit)
+            self._kpiWorker.error.connect(self._kpiWorker.deleteLater)
+            #self._kpiWorker.error.connect(self._kpiThread.deleteLater)
+
+
             self._kpiThread.start()
 
         # If no change in input parameters, just plot results
@@ -762,9 +757,9 @@ class MainWindow(QMainWindow):
             today = datetime.today().strftime('%d-%m-%Y')
             norskLgroup = norsk_length_group(self.this_GUIData.lengthG)
             text = ("Lengdegruppe {vGroup}, Redskap {gGroup}, Dato: {today}").format(vGroup=norskLgroup, gGroup=self.this_GUIData.gearG, today=today)
-            createPlots(self.KpiResults, self.this_GUIData, text, self.myCheckBoxes, PDF_FILE, JDSON_FILE, CSV_FILE)
+            createPlots(self.KpiResults, self.this_GUIData, text, self.myCheckBoxes, PDF_FILE, JSON_FILE, CSV_FILE)
             self.outTextEdit.append(f"PLOT:   --->   {PDF_FILE}")
-            self.outTextEdit.append(f"JSON:   --->   {JDSON_FILE}")
+            self.outTextEdit.append(f"JSON:   --->   {JSON_FILE}")
             self.outTextEdit.append(f"CSV :    --->   {CSV_FILE}\n")
       
             
@@ -773,14 +768,14 @@ class MainWindow(QMainWindow):
         self._busy = False
         self.calcButton.setDown(False)
 
-        self.setInputChanged(False)
+        #self.setInputChanged(False)
         self.KpiResults = result
         today = datetime.today().strftime('%d-%m-%Y')
         norskLgroup = norsk_length_group(self.this_GUIData.lengthG)
         text = ("Lengdegruppe {vGroup}, Redskap {gGroup}, Dato: {today}").format(vGroup=norskLgroup, gGroup=self.this_GUIData.gearG, today=today)
-        createPlots(self.KpiResults, self.this_GUIData, text, self.myCheckBoxes, PDF_FILE, JDSON_FILE, CSV_FILE)
+        createPlots(self.KpiResults, self.this_GUIData, text, self.myCheckBoxes, PDF_FILE, JSON_FILE, CSV_FILE)
         self.outTextEdit.append(f"PLOT:   --->   {PDF_FILE}")
-        self.outTextEdit.append(f"JSON:   --->   {JDSON_FILE}")
+        self.outTextEdit.append(f"JSON:   --->   {JSON_FILE}")
         self.outTextEdit.append(f"CSV :    --->   {CSV_FILE}\n")
         
         

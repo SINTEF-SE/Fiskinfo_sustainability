@@ -20,9 +20,7 @@ class KPIWorker(QObject):
             periodArray = getPeriodDates(self.kpiData)
 
             self.progress.emit("Henter turer …")
-            nVessels, tripsArray = getAllTripsInPeriods(
-                ep.E_TRIPS, self.kpiData, periodArray
-            )
+            nVessels, tripsArray = getAllTripsInPeriods(ep.E_TRIPS, self.kpiData, periodArray)
 
             self.progress.emit("Henter priser …")
             priceList = getPricesInPeriod(periodArray)
@@ -32,10 +30,15 @@ class KPIWorker(QObject):
                 self.kpiData, tripsArray, priceList
             )
 
+            noMyTrips = [len(period[0]) for period in tripsArray]
+            noAllTrips = [len(period[1]) for period in tripsArray]
+
             self.finished.emit({
                 "periods": periodArray,
                 "kpi": kpi_results,
-                "nVessels": nVessels
+                "nVessels": nVessels,
+                "nTrips": noMyTrips,
+                "allTrips": noAllTrips,
             })
         except Exception as e:
             self.error.emit(str(e))
