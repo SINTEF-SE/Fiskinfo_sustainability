@@ -106,280 +106,128 @@ def _parse_utc_z_strptime(s: str) -> datetime:
     raise ValueError(f"Unsupported datetime format for: {s}")
 
 # ---------------------------------------------------------------------
+# KPI definitions. Each entry:
+#   (KPI name, my dict key, my JSON key, ref dict key, ref JSON key)
+# The dict keys are used by plots.py, the JSON keys are the first element
+# of each list and become column names in the JSON and CSV files.
+# ---------------------------------------------------------------------
+KPI_KEYS = [
+    ("catch",             "myCatchList",           "Fangst",                        "refCatchList",             "refFangst"),
+    ("catchValue",        "myCatchValueList",      "FangstVerdi",                   "refCatchValueList",        "refFangstVerdi"),
+    ("fuel",              "myFuelList",            "Drivstofforbruk",               "refFuelList",              "refDrivstofforbruk"),
+    ("energy",            "myEnergyList",          "Energiforbruk",                 "refEnergyList",            "refEnergiforbruk"),
+    ("fuelCost",          "myFuelCostList",        "Drivstoffkostnad",              "refFuelCostList",          "refDrivstoffKostnad"),
+    ("totCO2",            "totCO2List",            "TotaleCO2utslipp",              "refTotCO2List",            "refTotaleCO2utslipp"),
+    ("co2PerTrip",        "myCO2PerTripList",      "CO2utslippPerTur",              "refCO2PerTripList",        "refCO2utslippPerTur"),
+    ("distance",          "myDistanceList",        "SeiltDistanse",                 "refDistanceList",          "refSeiltDistanse"),
+    ("hours",             "myHoursList",           "FiskeTimer",                    "refHoursList",             "refFiskeTimer"),
+    ("weightPerTrip",     "weightPerTripList",     "FangstPerTur",                  "refWeightPerTripList",     "refFangstPerTur"),
+    ("catchValuePerTrip", "catchValuePerTripList", "FangstVerdiPerTur",             "refCatchValuePerTripList", "refFangstVerdiPerTur"),
+    ("daysPerTrip",       "daysPerTripList",       "DagerPerTur",                   "refDaysPerTripList",       "refDagerPerTur"),
+    ("fuelPerTrip",       "fuelPerTripList",       "DrivstofforbrukPerTur",         "refFuelPerTripList",       "refDrivstofforbrukPerTur"),
+    ("distancePerTrip",   "distancePerTripList",   "SeiltDistansePerTur",           "refDistancePerTripList",   "refSeiltDistansePerTur"),
+    ("eeoi",              "myEeoiList",            "EEOI",                          "refEeoiList",              "refEEOI"),
+    ("fui",               "myFuiList",             "FUI",                           "refFuiList",               "refFUI"),
+    ("cui",               "myCuiList",             "CUI",                           "refCuiList",               "refCUI"),
+    ("revPerTonWeight",   "myRevPerTonWeightList", "NettoFortjenestePerTonnFangst", "refRevPerTonWeightList",   "refNettoFortjenestePerTonnFangst"),
+    ("revPerHour",        "myRevPerHourList",      "NettoFortjenestePerTime",       "refRevPerHourList",        "refNettoFortjenestePerTime"),
+    ("fuelCostPerTrip",   "fuelCostPerTripList",   "DrivstoffkostnadPerTur",        "refFuelCostPerTripList",   "refDrivstoffkostnadPerTur"),
+    ("co2PerRevenue",     "myCO2PerRevenueList",   "UtslippPerFortjeneste",         "refCO2PerRevenueList",     "refUtslippPerFortjeneste"),
+]
+
+
+def _sumTrips(trips: List[Dict[str, Any]]) -> Dict[str, float]:
+    """Sum catch, value, fuel, distance and hours over all trips in a period."""
+    s = {"n": len(trips), "weight": 0.0, "price": 0.0, "fuel": 0.0,
+         "distance": 0.0, "hours": 0.0, "weightXdistance": 0.0}
+
+    for tur in trips:
+        delivery = _safe_get_dict(tur, 'delivery')
+        tripWeight = _safe_get_float(delivery, 'totalLivingWeight')
+        tripDistance = _safe_get_float(tur, 'distance')
+        fuel = _safe_get_float(tur, 'fuelConsumption')
+        if (fuel == 0):
+            fuel = _safe_get_float(tur, 'fuelConsumptionEstimatedOnly')
+
+        s["weight"] += tripWeight
+        s["price"] += _safe_get_float(delivery, 'totalPriceForFisher')
+        s["fuel"] += fuel
+        s["distance"] += tripDistance
+        s["hours"] += _getTripHours(_safe_get_string(tur, 'start'), _safe_get_string(tur, 'end'))
+        s["weightXdistance"] += tripWeight/1000*tripDistance/NM          # (ton * nm)
+
+    return s
+
+
+def _periodKpis(s: Dict[str, float], fuelPrice: float, nVessels: int) -> Dict[str, float]:
+    """
+    Calculate all KPIs for one period from the sums in s.
+    Totals are averaged over nVessels (1 for my vessel, number of vessels for the ref group).
+    Per trip values and intensities are calculated from the totals for all vessels.
+    """
+    n = s["n"]
+    fuelCost = s["fuel"] * fuelPrice                                    # Total fuel cost in the period
+    totCO2 = s["fuel"] * CO2_FACTOR                                     # Total CO2 in the period (kg)
+
+    return {
+        "catch":             _div(s["weight"], nVessels) / 1000,                    # (kg → tonn)
+        "catchValue":        _div(s["price"], nVessels) / 1000 / 1000,              # (NOK → mill NOK)
+        "fuel":              _div(s["fuel"], nVessels) / 1000,                      # (liter → 1000 liter)
+        "energy":            _div(s["fuel"]*KWH_FACTOR/1000, nVessels),             # (kWh → MWh)
+        "fuelCost":          _div(fuelCost, nVessels) / 1000 / 1000,                # (NOK → mill NOK)
+        "totCO2":            _div(totCO2, nVessels) / 1000,                         # (kg → tonn)
+        "co2PerTrip":        _div(totCO2, n) / 1000,                                # (kg → tonn)
+        "distance":          s["distance"],                                         # (meter), not averaged per vessel
+        "hours":             s["hours"],                                            # not averaged per vessel
+        "weightPerTrip":     _div(s["weight"], n) / 1000,                           # (kg → tonn)
+        "catchValuePerTrip": _div(s["price"], n) / 1000 / 1000,                     # (NOK → mill NOK)
+        "daysPerTrip":       _div(_div(s["hours"], HOURS_IN_DAY), n),
+        "fuelPerTrip":       _div(s["fuel"], n) / 1000,                             # (liter → 1000 liter)
+        "distancePerTrip":   _div(s["distance"], n) / NM,                           # (meter → nautisk mil)
+        "eeoi":              _div(totCO2, s["weightXdistance"]) * 1000,             # (kg CO2 / (ton*nm) → g CO2 / (ton*nm))
+        "fui":               _div(s["fuel"], s["weight"]) * 1000,                   # (liter / kg → liter / ton)
+        "cui":               _div(totCO2, s["weight"]) * 1000,                      # (kg CO2e / kg → kg CO2e / ton)
+        "revPerTonWeight":   _div(s["price"] - fuelCost, s["weight"]),              # (NOK / kg = 1000 NOK / tonn)
+        "revPerHour":        _div(s["price"] - fuelCost, s["hours"]) / 1000,        # (NOK → 1000 NOK)
+        "fuelCostPerTrip":   _div(fuelCost, n) / 1000 / 1000,                       # (NOK → mill NOK)
+        "co2PerRevenue":     _div(_div(totCO2, nVessels), _div(s["price"], nVessels)) * 1000,  # (kg CO2e / NOK → g CO2e / NOK)
+    }
+
+
+# ---------------------------------------------------------------------
 # KPI: Calculate all KPIs
 # ---------------------------------------------------------------------
 def kpiCalculations(gd: GUIData, tripsArray: List[Dict[str, Any]], priceList: List[float]) -> dict[str, list]:
-    
+
     """
-        Calculates KPI metrics related to catch weight and catch value for a vessel
-        compared to the average of a reference group.
+        Calculates KPI metrics for a vessel compared to the average of a reference group.
 
         For each period in tripsArray:
-        - trip[0] contains trips for the main vessel
-        - trip[1] contains trips for all vessels in the reference group
+        - period[0] contains trips for the main vessel
+        - period[1] contains trips for all vessels in the reference group
 
-        The function sums:
-        - Catch weight (kg → tons)
-        - Catch value (NOK → million NOK)
+        Totals for the reference group are averaged over the number of vessels
+        in ID_REF_VESSELS.
 
-        It then calculates average values based on the number of vessels
-        in gd.vesselRefIds.
-
-        Returns a dictionary with 34 Lists as defined below
-    
+        Returns a dictionary with one list per KPI_KEYS entry for my vessel and
+        for the reference group (42 lists). The first element in each list is
+        the JSON key, followed by one value per period.
         """
-        
-    #----------------------------------------------------------------------------------------
-    # Define Lists for all the calculated data, the first value defined here is the JSON key
-    #----------------------------------------------------------------------------------------
-    myEeoiList =                ["EEOI"]
-    refEeoiList =               ["refEEOI"]
-    myFuiList =                 ["FUI"]
-    refFuiList =                ["refFUI"]
-    myCuiList =                 ["CUI"]
-    refCuiList =                ["refCUI"]
-    myCatchList =               ["Fangst"]
-    refCatchList =              ["refFangst"]
-    myCatchValueList =          ["FangstVerdi"]
-    refCatchValueList =         ["refFangstVerdi"]
-    myFuelList =                ["Drivstofforbruk"]
-    refFuelList =               ["refDrivstofforbruk"]
-    myEnergyList =              ["Energiforbruk"]
-    refEnergyList =             ["refEnergiforbruk"]
-    myFuelCostList =            ["Drivstoffkostnad"]
-    refFuelCostList =           ["refDrivstoffKostnad"]
-    totCO2List =                ["TotaleCO2utslipp"]
-    refTotCO2List =             ["refTotaleCO2utslipp"]
-    myCO2PerTripList =          ["CO2utslippPerTur"]
-    refCO2PerTripList =         ["refCO2utslippPerTur"]
-    myDistanceList =            ["SeiltDistanse"]
-    refDistanceList =           ["refSeiltDistanse"]
-    myHoursList =               ["FiskeTimer"]
-    refHoursList =              ["refFiskeTimer"]
-    weightPerTripList =         ["FangstPerTur"]
-    refWeightPerTripList =      ["refFangstPerTur"]
-    catchValuePerTripList =     ["FangstVerdiPerTur"]
-    refCatchValuePerTripList =  ["refFangstVerdiPerTur"]
-    daysPerTripList =           ["DagerPerTur"]
-    refDaysPerTripList =        ["refDagerPerTur"]
-    fuelPerTripList =           ["DrivstofforbrukPerTur"]
-    refFuelPerTripList =        ["refDrivstofforbrukPerTur"]
-    distancePerTripList =       ["SeiltDistansePerTur"]
-    refDistancePerTripList =    ["refSeiltDistansePerTur"]
-    fuelCostPerTripList =       ["DrivstoffkostnadPerTur"]
-    refFuelCostPerTripList =    ["refDrivstoffkostnadPerTur"]
-    myRevPerTonWeightList =     ["NettoFortjenestePerTonnFangst"]
-    refRevPerTonWeightList =    ["refNettoFortjenestePerTonnFangst"]
-    myRevPerHourList =          ["NettoFortjenestePerTime"]
-    refRevPerHourList =         ["refNettoFortjenestePerTime"]
-    myCO2PerRevenueList =       ["UtslippPerFortjeneste"]
-    refCO2PerRevenueList =      ["refUtslippPerFortjeneste"]
-    
-    #------------------------------------------
-    # Calculate for all periods
-    #------------------------------------------
-    for i, period in enumerate(tripsArray):
-        sumWeight = 0
-        sumPrice = 0
-        sumFuel = 0
-        sumDistance = 0  
-        sumRefWeight = 0
-        sumRefPrice = 0
-        sumRefFuel = 0
-        sumRefDistance = 0
-        sumHours = 0
-        sumRefHours = 0
-        sumRefWeightXdistance = 0
-        sumWeightXdistance = 0
-        myTrip = period[0] 
-        noMyTrips = len(myTrip)
 
-        #--------------------------------------------------
-        # Calculate for all trips and aggregate over period
-        #--------------------------------------------------
-        for tur in myTrip:
-            delivery = _safe_get_dict(tur, 'delivery')
-            tripWeight = _safe_get_float(delivery, 'totalLivingWeight')
-            sumWeight += tripWeight
-            sumPrice += _safe_get_float(delivery, 'totalPriceForFisher')
-            fuel = _safe_get_float(tur, 'fuelConsumption')
-            if (fuel == 0):
-                sumFuel += _safe_get_float(tur, 'fuelConsumptionEstimatedOnly')
-            else:
-                sumFuel += fuel
+    resultDict = {}
+    for name, myKey, myJson, refKey, refJson in KPI_KEYS:
+        resultDict[myKey] = [myJson]
+        resultDict[refKey] = [refJson]
 
-            tripDistance = _safe_get_float(tur, 'distance')
-            sumDistance += tripDistance
-            startString = _safe_get_string(tur, 'start')
-            endString = _safe_get_string(tur, 'end')
-            tripHours = _getTripHours(startString, endString)
-            sumHours += tripHours
-            tripDistance = _safe_get_float(tur, 'distance')
-            sumWeightXdistance += tripWeight/1000*tripDistance/NM     # Aggregate over all tours
+    for i, (myTrips, refTrips) in enumerate(tripsArray):
+        myKpis = _periodKpis(_sumTrips(myTrips), priceList[i], 1)
+        refKpis = _periodKpis(_sumTrips(refTrips), priceList[i], len(ID_REF_VESSELS))
 
-        energy = sumFuel*KWH_FACTOR/1000                                #(energi kWh -> MWh)
-        eeoi = _div(sumFuel*CO2_FACTOR, sumWeightXdistance)*1000               #(kg CO2 / (ton*nm) → g CO2 / (ton*nm))
-        fui = _div(sumFuel, sumWeight)*1000                                    #(liter / kg -> liter / ton )
-        cui = _div(sumFuel*CO2_FACTOR, sumWeight)*1000                         #(kg CO2e / kg  -> kg CO2e / ton)
-        fuelCost = sumFuel * priceList[i]                               # Total fuel cost in the period
-        revPerTonWeight = _div((sumPrice - fuelCost), sumWeight)
-        revPerHour = _div((sumPrice - fuelCost), sumHours)
-        totCO2 = sumFuel*CO2_FACTOR                             # Total Co2 in the period
-        CO2PerRevenue = _div(totCO2, sumPrice) * 1000               # (kg CO2e / NOK  ->  g CO2e / NOK)
+        for name, myKey, myJson, refKey, refJson in KPI_KEYS:
+            resultDict[myKey].append(myKpis[name])
+            resultDict[refKey].append(refKpis[name])
 
-        CO2PerTrip = _div(sumFuel*CO2_FACTOR, noMyTrips)             # average over all trips
-        weightPerTrip = _div(sumWeight, noMyTrips)                   # average over all trips
-        pricePerTrip = _div(sumPrice, noMyTrips)                     # average over all trips
-        daysPerTrip = _div(_div(sumHours, HOURS_IN_DAY), noMyTrips)           # average over all trips
-        fuelPerTrip = _div(sumFuel, noMyTrips)                         # average over all trips
-        distancePerTrip = _div(sumDistance, noMyTrips)               # average over all trips
-        fuelCostPerTrip = _div(fuelCost, noMyTrips)                  # average over all trips
-                
-        allTrips = period[1]
-        noAllTrips = len(allTrips)
-
-
-        #-------------------------------------------------------------------
-        # Calculate for all reference group trips and aggregate over period
-        #-------------------------------------------------------------------
-        for tur in allTrips:
-            delivery = _safe_get_dict(tur, 'delivery')
-            tripRefWeight = _safe_get_float(delivery, 'totalLivingWeight')
-            sumRefWeight += tripRefWeight
-            sumRefPrice += _safe_get_float(delivery, 'totalPriceForFisher')
-            refFuel = _safe_get_float(tur, 'fuelConsumption')
-            if (refFuel == 0):
-                sumRefFuel += _safe_get_float(tur, 'fuelConsumptionEstimatedOnly')
-            else:
-                sumRefFuel += refFuel
-
-            tripRefDistance = _safe_get_float(tur, 'distance')
-            sumRefDistance += tripRefDistance
-            startString = _safe_get_string(tur, 'start')
-            endString = _safe_get_string(tur, 'end')
-            refHours = _getTripHours(startString, endString)
-            sumRefHours += refHours
-            sumRefWeightXdistance += tripRefWeight/1000*tripRefDistance/NM        # Aggregate over all tours
-        
-        ref_energy = sumRefFuel*KWH_FACTOR/1000                          #(energi kWh -> MWh)
-        refFuelCost = sumRefFuel * priceList[i]
-        ref_eeoi = _div(sumRefFuel*CO2_FACTOR, sumRefWeightXdistance)*1000     #(kg CO2 / (ton*nm) → g CO2 / (ton*nm))
-        ref_fui = _div(sumRefFuel, sumRefWeight)*1000                          #(liter / ton)
-        ref_cui = _div(sumRefFuel*CO2_FACTOR, sumRefWeight)*1000               #(kg CO2 / ton)
-        refRevPerTonWeight = _div((sumRefPrice - refFuelCost),sumRefWeight)
-        refRevPerHour = _div((sumRefPrice - refFuelCost), sumRefHours)
-        
-        refFuelCostPerTrip = _div(refFuelCost,noAllTrips)                   # average over all trips
-        refFuelCost = _div(sumRefFuel * priceList[i], len(ID_REF_VESSELS))   # average over all trips
-        refFuelPerTrip = _div(sumRefFuel, noAllTrips)                          # average over all trips
-        refPricePerTrip = _div(sumRefPrice, noAllTrips)                      # average over all trips
-        refDaysPerTrip = _div(_div(sumRefHours, HOURS_IN_DAY), noAllTrips)            # average over all trips
-        refDistancePerTrip = _div(sumRefDistance, noAllTrips)                # average over all trips
-        refCO2PerTrip = _div(sumRefFuel*CO2_FACTOR, noAllTrips)              # average over all trips
-        refWeightPerTrip = _div(sumRefWeight, noAllTrips)                    # average over all trips
-         
-        refTotCO2 = _div(sumRefFuel*CO2_FACTOR, len(ID_REF_VESSELS)) #Average over all vessels in ref group
-        sumRefWeight = _div(sumRefWeight, len(ID_REF_VESSELS))       #Average over all vessels in ref group
-        sumRefPrice = _div(sumRefPrice, len(ID_REF_VESSELS))         #Average over all vessels in ref group
-        sumRefFuel = _div(sumRefFuel, len(ID_REF_VESSELS))           #Average over all vessels in ref group
-        ref_energy = _div(ref_energy, len(ID_REF_VESSELS))           #Average over all vessels in ref group
-        refCO2PerRevenue = _div(refTotCO2, sumRefPrice) * 1000       #(kg CO2e / NOK  ->  g CO2e / NOK)
-
-        #--------------------------------------------------
-        # Append all results to lists
-        #--------------------------------------------------
-        myEeoiList.append(eeoi)                 
-        refEeoiList.append(ref_eeoi)
-        myFuiList.append(fui)     
-        refFuiList.append(ref_fui) 
-        myCuiList.append(cui)     
-        refCuiList.append(ref_cui)   
-        myCatchList.append(sumWeight / 1000)                                #(kg → tons)
-        refCatchList.append(sumRefWeight / 1000)                            #(kg → tons)
-        myCatchValueList.append(sumPrice / 1000 / 1000)                     #(NOK → million NOK)
-        refCatchValueList.append(sumRefPrice / 1000 / 1000)                 #(NOK → million NOK)
-        myFuelList.append(sumFuel / 1000)                                   #(Liter → kLiter)
-        refFuelList.append(sumRefFuel / 1000)                               #(Liter → kLiter)
-        myFuelCostList.append(fuelCost / 1000 / 1000)                       #(NOK → mill NOK)
-        refFuelCostList.append(refFuelCost / 1000 / 1000)                   #(NOK → mill NOK)
-        myEnergyList.append(energy)     
-        refEnergyList.append(ref_energy) 
-        myCO2PerTripList.append(CO2PerTrip / 1000)                          #(kg → tons)
-        refCO2PerTripList.append(refCO2PerTrip / 1000)                      #(kg → tons)
-        totCO2List.append(totCO2 / 1000)                                    #(kg → tons)
-        refTotCO2List.append(refTotCO2 / 1000)                              #(kg → tons)
-        myDistanceList.append(sumDistance)
-        refDistanceList.append(sumRefDistance)
-        myHoursList.append(sumHours)
-        refHoursList.append(sumRefHours)
-        weightPerTripList.append(weightPerTrip / 1000)                      #(kg → tons)
-        refWeightPerTripList.append(refWeightPerTrip / 1000)                #(kg → tons)
-        catchValuePerTripList.append(pricePerTrip / 1000 / 1000)            #(NOK → million NOK)
-        refCatchValuePerTripList.append(refPricePerTrip / 1000 / 1000)      #(NOK → million NOK)
-        daysPerTripList.append(daysPerTrip)
-        refDaysPerTripList.append(refDaysPerTrip)
-        fuelPerTripList.append(fuelPerTrip / 1000)                          #(Liter → kLiter)
-        refFuelPerTripList.append(refFuelPerTrip / 1000)                    #(Liter → kLiter)
-        distancePerTripList.append(distancePerTrip/NM)                    # (meter -> nautisk mil)
-        refDistancePerTripList.append(refDistancePerTrip/NM)              # (meter -> nautisk mil)
-        myRevPerTonWeightList.append(revPerTonWeight)                       #(1000 NOK / tonn)
-        refRevPerTonWeightList.append(refRevPerTonWeight)                    #(1000 NOK / tonn)
-        myRevPerHourList.append(revPerHour / 1000)                          #(NOK → 1000 NOK)
-        refRevPerHourList.append(refRevPerHour / 1000)                       #(NOK → 1000 NOK)
-        fuelCostPerTripList.append(fuelCostPerTrip / 1000 / 1000)           #(NOK → mill NOK)
-        refFuelCostPerTripList.append(refFuelCostPerTrip /1000 / 1000)      #(NOK → mill NOK)
-        myCO2PerRevenueList.append(CO2PerRevenue)
-        refCO2PerRevenueList.append(refCO2PerRevenue)
-
-
-    #--------------------------------------------------------------
-    # resultDictionary to be returned
-    #--------------------------------------------------------------
-    resultDict =      {"myCatchList":               myCatchList}
-    resultDict.update({"refCatchList":              refCatchList})
-    resultDict.update({"myCatchValueList":          myCatchValueList})
-    resultDict.update({"refCatchValueList":         refCatchValueList})
-    resultDict.update({"myFuelList":                myFuelList})
-    resultDict.update({"refFuelList":               refFuelList})
-    resultDict.update({"myEnergyList":              myEnergyList})
-    resultDict.update({"refEnergyList":             refEnergyList})
-    resultDict.update({"myFuelCostList":            myFuelCostList})
-    resultDict.update({"refFuelCostList":           refFuelCostList})
-    resultDict.update({"totCO2List":                totCO2List})
-    resultDict.update({"refTotCO2List":             refTotCO2List})
-    resultDict.update({"myCO2PerTripList":          myCO2PerTripList})
-    resultDict.update({"refCO2PerTripList":         refCO2PerTripList})
-    resultDict.update({"myDistanceList":            myDistanceList})
-    resultDict.update({"refDistanceList":           refDistanceList})
-    resultDict.update({"myHoursList":               myHoursList})
-    resultDict.update({"refHoursList":              refHoursList})
-    resultDict.update({"weightPerTripList":         weightPerTripList})
-    resultDict.update({"refWeightPerTripList":      refWeightPerTripList})
-    resultDict.update({"catchValuePerTripList":     catchValuePerTripList})
-    resultDict.update({"refCatchValuePerTripList":  refCatchValuePerTripList})
-    resultDict.update({"daysPerTripList":           daysPerTripList})
-    resultDict.update({"refDaysPerTripList":        refDaysPerTripList})
-    resultDict.update({"fuelPerTripList":           fuelPerTripList})
-    resultDict.update({"refFuelPerTripList":        refFuelPerTripList})
-    resultDict.update({"distancePerTripList":       distancePerTripList})
-    resultDict.update({"refDistancePerTripList":    refDistancePerTripList})
-    resultDict.update({"myEeoiList":                myEeoiList})
-    resultDict.update({"refEeoiList":               refEeoiList})
-    resultDict.update({"myFuiList":                 myFuiList})
-    resultDict.update({"refFuiList":                refFuiList})
-    resultDict.update({"myCuiList":                 myCuiList})
-    resultDict.update({"refCuiList":                refCuiList})
-    resultDict.update({"myRevPerTonWeightList":     myRevPerTonWeightList})
-    resultDict.update({"refRevPerTonWeightList":    refRevPerTonWeightList})
-    resultDict.update({"myRevPerHourList":          myRevPerHourList})
-    resultDict.update({"refRevPerHourList":         refRevPerHourList})
-    resultDict.update({"fuelCostPerTripList":       fuelCostPerTripList})
-    resultDict.update({"refFuelCostPerTripList":    refFuelCostPerTripList})
-    resultDict.update({"myCO2PerRevenueList":       myCO2PerRevenueList})
-    resultDict.update({"refCO2PerRevenueList":      refCO2PerRevenueList})
-
-
-    return resultDict 
+    return resultDict
 
 
 # ---------------------------------------------------------------------
