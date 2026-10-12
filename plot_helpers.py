@@ -15,6 +15,12 @@ def fmtValue(v):
         return f"{v:.1f}"
     return f"{v:.2f}"
 
+def _markEmpty(ax, bars, values, text="ingen data"):
+    """Write a text where a bar is missing because the value is nan."""
+    for bar, v in zip(bars, values):
+        if math.isnan(v):
+            ax.text(bar.get_x() + bar.get_width()/2, 0, text,
+                    ha="center", va="bottom", rotation=90, fontsize=9, color="gray")
 
 def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = None, tourLabel = None, allTourLabel = None, fName = "", show = False):
     # --- Global styling ---
@@ -75,6 +81,11 @@ def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = N
     ax.bar_label(mBars, labels=[fmtValue(v) for v in y1], padding=2, fontsize=10)
     if y21 is not None:
         ax.bar_label(aBars, labels=[fmtValue(v) for v in y2], padding=2, fontsize=10)
+
+    # Mark periods without data (nan → no bar is drawn)
+    _markEmpty(ax, mBars, y1)
+    if y21 is not None:
+        _markEmpty(ax, aBars, y2)
 
     # Optional text inside the bars (e.g. number of trips)
     if tourLabel is not None:

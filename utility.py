@@ -41,15 +41,6 @@ def getPeriodDates(gd):
         return periodArray
 
 
-
-'''def noVessels(dict):      
-	idList = []
-	for v in dict:
-		if (v['fiskeridirVesselId'] not in idList):
-			idList.append(v['fiskeridirVesselId'])
-					
-	return len(idList)'''
-
 def noVessels(trips):
     return len({t['fiskeridirVesselId'] for t in trips})
 

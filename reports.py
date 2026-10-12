@@ -3,6 +3,7 @@ import json
 import logging
 from Options import*
 import math
+import csv
 
 #--------------------------------------------
 # Helpers
@@ -25,6 +26,17 @@ def _getKeys(jsonData):
     keys2 = dArr[0].keys()
 
     return keys1, keys2, dArr
+
+
+def _csvValue(v):
+    """Format a value for Norwegian Excel: lists joined, decimal comma, None as empty cell."""
+    if v is None:
+        return ""
+    if isinstance(v, (list, tuple)):
+        return ", ".join(str(x) for x in v)
+    if isinstance(v, float):
+        return f"{v:.4f}".replace(".", ",")
+    return v
 
 
 #------------------------------
@@ -107,32 +119,29 @@ def createJson(data, jsonFile):
 
 def json_to_csv(jsonData, toCsvFile): 
     """
-    Writes JSON‑style KPI data to a CSV file.
+    Writes JSON‑style KPI data to a CSV file formatted for Norwegian Excel
+    (semicolon separator, decimal comma, UTF‑8 with BOM).
 
     - Writes top‑level metadata
     - Writes column headers for the KPI table
     - Writes each row from dataArray
-
-    Saves the CSV to the given file path.
     """
 
     keys1, keys2, dataArray = _getKeys(jsonData)
 
     try:
-        with open(toCsvFile, "w", encoding="utf-8") as f:
+        with open(toCsvFile, "w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.writer(f, delimiter=";")
 
-            # Write main metadata keys
-            print(",".join(keys1), file=f)
-            print(",".join(str(jsonData[k]) for k in keys1), file=f)
-            print("", file=f)  # blank line
+            # Main metadata
+            writer.writerow(keys1)
+            writer.writerow(_csvValue(jsonData[k]) for k in keys1)
+            writer.writerow([])                                 # blank line
 
-            # Write table header
-            print(",".join(keys2), file=f)
-
-            # Write table rows
+            # KPI table
+            writer.writerow(keys2)
             for item in dataArray:
-                row = ",".join("" if item[k] is None else str(item[k]) for k in keys2)
-                print(row, file=f)
+                writer.writerow(_csvValue(item[k]) for k in keys2)
 
         logging.info(f"CSV file saved: {toCsvFile}")
 

@@ -1,7 +1,7 @@
 
 from PySide6.QtWidgets import (
     QMainWindow, QToolBar, QCheckBox, QWidget, QPushButton, QLabel,
-    QDateEdit, QLineEdit, QTextEdit, QMessageBox, QSizePolicy, QHBoxLayout, QFormLayout, QVBoxLayout
+    QDateEdit, QLineEdit, QSpinBox, QTextEdit, QMessageBox, QSizePolicy, QHBoxLayout, QFormLayout, QVBoxLayout
 )
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtCore import QSize, QDate, Qt, QThread
@@ -179,23 +179,25 @@ class MainWindow(QMainWindow):
         leftCol_Form.addRow("Sluttmåned:", self.stopDateEdit)
 
         # Aggregation months
-        self.aggEdit = QLineEdit()
+        self.aggEdit = QSpinBox()
+        self.aggEdit.setRange(1, 24)
+        self.aggEdit.setValue(3)
         self.aggEdit.setMinimumWidth(80)
         self.aggEdit.setMinimumHeight(30)
-        self.aggEdit.setStyleSheet(f"QLineEdit {{ background-color: {BG_FIELD_COL}; color: black; }}")
-        self.aggEdit.setText("3")
+        self.aggEdit.setStyleSheet(f"QSpinBox {{ background-color: {BG_FIELD_COL}; color: black; }}")
         self.aggEdit.setToolTip("Oppgi antall måneder beregningene aggregeres over\nEks, summert over et år, oppgi 12 her")
-        self.aggEdit.textChanged.connect(self.inputChanged)
+        self.aggEdit.valueChanged.connect(self.inputChanged)
         leftCol_Form.addRow("Aggregert tidsperiode [mnd]:", self.aggEdit)
 
         # Number of periods
-        self.resEdit = QLineEdit()
+        self.resEdit = QSpinBox()
+        self.resEdit.setRange(1, 20)
+        self.resEdit.setValue(4)
         self.resEdit.setMinimumWidth(80)
         self.resEdit.setMinimumHeight(30)
-        self.resEdit.setStyleSheet(f"QLineEdit {{ background-color: {BG_FIELD_COL}; color: black; }}")
-        self.resEdit.setText("4")
+        self.resEdit.setStyleSheet(f"QSpinBox {{ background-color: {BG_FIELD_COL}; color: black; }}")
         self.resEdit.setToolTip("Oppgi antall perioder å beregne for\nEks, summert per år over 2 år, oppgi 2 her")
-        self.resEdit.textChanged.connect(self.inputChanged)
+        self.resEdit.valueChanged.connect(self.inputChanged)
         leftCol_Form.addRow("Antall perioder bakover i tid\nfra sluttdato:", self.resEdit)
 
         # Calculate start date
@@ -448,7 +450,7 @@ class MainWindow(QMainWindow):
     # ---------------------------------
     def inputChanged(self):
         # Calculates start date from stopDate, span and periods
-        self.startDate = self.stopDateEdit.date().addMonths(-(int(self.aggEdit.text())*int(self.resEdit.text())-1))
+        self.startDate = self.stopDateEdit.date().addMonths(-(self.aggEdit.value()*self.resEdit.value()-1))
         # set day of startDate to the first day in the month
         self.startDate.setDate(self.startDate.year(), self.startDate.month(), 1)
         self.inputHasChanged = True
@@ -688,6 +690,9 @@ class MainWindow(QMainWindow):
     # -------------------------
     def kpi_button_clicked(self):
         # At least one KPI must be selected, otherwise there is nothing to plot or save
+        if self._busy:
+            return
+
         kpiBoxes = [self.eeoi, self.fui, self.catch, self.fuel, self.fuelcost,
                     self.revenue, self.co2, self.dhd, self.vsme]
         if not any(box.isChecked() for box in kpiBoxes):
@@ -711,8 +716,6 @@ class MainWindow(QMainWindow):
         # Perform new calculations only when input parameters have changed
         if self.isInputChanged():
             # Disable the button without loosing focus
-            if self._busy:
-                return
             self._busy = True
             self.calcButton.setDown(True)
             self.setInputChanged(False)
@@ -725,8 +728,8 @@ class MainWindow(QMainWindow):
                 gearG=getGearGroups(self.gearCombo.checked_items_data()),
                 specG=self.speciesCombo.checked_items_data(),
                 locG=splitCatchLocation(self.locationText.toPlainText()),
-                span=int(self.aggEdit.text()),
-                noPeriods=int(self.resEdit.text()),
+                span=self.aggEdit.value(),
+                noPeriods=self.resEdit.value(),
             )
 
             # Start worker thread
@@ -783,6 +786,7 @@ class MainWindow(QMainWindow):
         # Enable the calcButton
         self._busy = False
         self.calcButton.setDown(False)
+        self.setInputChanged(True)
 
         self.statusBar().clearMessage()
         QMessageBox.critical(self, "KPI-feil", message)

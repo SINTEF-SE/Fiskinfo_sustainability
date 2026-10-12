@@ -190,7 +190,7 @@ def _periodKpis(s: Dict[str, float], fuelPrice: float, nVessels: int) -> Dict[st
         "revPerTonWeight":   _div(s["price"] - fuelCost, s["weight"]),              # (NOK / kg = 1000 NOK / tonn)
         "revPerHour":        _div(s["price"] - fuelCost, s["hours"]) / 1000,        # (NOK → 1000 NOK)
         "fuelCostPerTrip":   _div(fuelCost, n) / 1000 / 1000,                       # (NOK → mill NOK)
-        "co2PerRevenue":     _div(_div(totCO2, nVessels), _div(s["price"], nVessels)) * 1000,  # (kg CO2e / NOK → g CO2e / NOK)
+        "co2PerRevenue":     _div(totCO2, s["price"]) * 1000,                       # (kg CO2e / NOK → g CO2e / NOK)
     }
 
 
@@ -207,7 +207,7 @@ def kpiCalculations(gd: GUIData, tripsArray: List[Dict[str, Any]], priceList: Li
         - period[1] contains trips for all vessels in the reference group
 
         Totals for the reference group are averaged over the number of vessels
-        in ID_REF_VESSELS.
+        in the reference group that has valid tours in the period.
 
         Returns a dictionary with one list per KPI_KEYS entry for my vessel and
         for the reference group (42 lists). The first element in each list is
@@ -221,7 +221,8 @@ def kpiCalculations(gd: GUIData, tripsArray: List[Dict[str, Any]], priceList: Li
 
     for i, (myTrips, refTrips) in enumerate(tripsArray):
         myKpis = _periodKpis(_sumTrips(myTrips), priceList[i], 1)
-        refKpis = _periodKpis(_sumTrips(refTrips), priceList[i], len(ID_REF_VESSELS))
+        #refKpis = _periodKpis(_sumTrips(refTrips), priceList[i], len(ID_REF_VESSELS))
+        refKpis = _periodKpis(_sumTrips(refTrips), priceList[i], noVessels(refTrips))
 
         for name, myKey, myJson, refKey, refJson in KPI_KEYS:
             resultDict[myKey].append(myKpis[name])
@@ -254,10 +255,6 @@ def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDa
 
         # Set start date one month earlier to include trips that have started in prevoious period
         sDate = dateTuple[0].addMonths(-1)
-        print("startDate: ", sDate)
-        print("endDate: ", dateTuple[1])
-
-        #lengthGroup = getLenghtGroups(gd.lengthG)
 
         client = _new_client()
         while True:
@@ -304,14 +301,8 @@ def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDa
         if (periodNoVessels > maxNoVessels):
             maxNoVessels = periodNoVessels
 
-        a = len(my_items)
-        print("Date: ", dateTuple)
-        print("Antall turer før ekskludering: ", a)
         # Now we must exclude trips that ended in the month before our period starts
         myNewItems, allNewItems = _excludeTrips(my_items, all_items, sDate)
-
-        a = len(myNewItems)
-        print ("Antall turer etter ekskludering: ", a)
         dataSet.append((myNewItems, allNewItems))
     
     return maxNoVessels, dataSet

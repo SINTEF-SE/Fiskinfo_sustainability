@@ -20,6 +20,15 @@ logging.basicConfig(
 )
 
 
+def _flatten_cell(v):
+    """Make list values readable in one CSV cell."""
+    if isinstance(v, list):
+        if v and all(isinstance(x, dict) for x in v):
+            return " | ".join(", ".join(str(val) for val in x.values()) for x in v)
+        return ", ".join(str(x) for x in v)
+    return v
+
+
 # ------------------------------------------------------------
 # Clean Datafangst API Client
 # ------------------------------------------------------------
@@ -37,7 +46,7 @@ class DatafangstClient(QObject):
         self.base_url = base_url or ep.DATAFANGST_BASE_URL
 
         #self.token = token or os.environ.get("DATAFANGST_TOKEN")
-        self.token = "dcyerkjerfklfvn"                                  # TESTING ONLY!!!
+        self.token = "test"
         if not self.token:
             raise ValueError("Missing API token. Set DATAFANGST_TOKEN environment variable.")
 
@@ -73,10 +82,17 @@ class DatafangstClient(QObject):
                 os.makedirs(folder, exist_ok=True)
 
             df = pd.json_normalize(json_data)
+            df = df.drop(columns=["fiskeridir.owners"], errors="ignore")   # owners may be private persons, not stored
+            df = df.map(_flatten_cell)                  # lists → readable text
+            if not append:
+                df = df.dropna(axis=1, how="all")       # drop empty columns like 'ais' and 'currentTrip'
+
             df.to_csv(
                 output_file,
                 index=False,
                 encoding="utf-8-sig",
+                sep=";",                                # Norwegian Excel
+                decimal=",",
                 mode="a" if append else "w",
                 header=not append
             )
