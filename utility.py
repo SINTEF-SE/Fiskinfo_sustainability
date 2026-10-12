@@ -1,13 +1,17 @@
 
-
-
 import re
 from typing import List
+import pandas as pd
+from functools import lru_cache
+from Options import VESSEL_REG_FILE
 
 
-# split vessel ID text into a list of ints based on commas, semicolons, spaces and line breaks
-# raises ValueError with the offending text if an ID is not a whole number
 def parseVesselIds(field_text):
+    """Split text on commas, semicolons, spaces and line breaks into a list of vessel IDs.
+
+    Duplicates are removed and the order is kept. Raises ValueError with the
+    offending text if an ID is not a whole number.
+    """
     ids = []
     for part in re.split(r"[\s,;]+", field_text.strip()):
         if part == "":
@@ -18,8 +22,8 @@ def parseVesselIds(field_text):
     return list(dict.fromkeys(ids))     # remove duplicates, keep order
 
 
-# split catch location text into list of locations based on comma and line breaks
 def splitCatchLocation(field_text):
+    """Split catch location text into a list of locations based on comma and line breaks."""
     c_locs = []
     for loc_r in field_text.split('\n'):
         for loc_c in loc_r.split(','):
@@ -39,7 +43,7 @@ def getPeriodDates(gd):
         - The start date is set to the first day of the month (span - 1) months earlier.
         - The period is stored as a tuple: (startDate, endDate)
 
-        The final list is saved in gd.periodArray.
+        Returns the list of periods, oldest period first.
         """
 
         periodArray = []
@@ -56,6 +60,7 @@ def getPeriodDates(gd):
 
 
 def noVessels(trips):
+    """Return the number of different vessels (fiskeridirVesselId) in a list of trips."""
     return len({t['fiskeridirVesselId'] for t in trips})
 
 #--------------------------------------------------------------
@@ -65,8 +70,8 @@ def norsk_length_group(lengthG: List[str]) -> str:
     """Format Norwegian vessel length group label."""
     return f"[{', '.join(_nlg(lg) for lg in lengthG) if lengthG else 'Alle'}]"
 
-# Get the Norwegian name of specified length group
 def _nlg(lg):
+        """Return the Norwegian name of an API length group."""
         match lg:
                 case 'Unknown': return 'ukjent'
                 case 'UnderEleven': return '< 11 m'
@@ -80,6 +85,7 @@ def _nlg(lg):
 # Translate norwegian length groups to english for the API calls
 #----------------------------------------------------------------
 def getLengthGroups(lengthG):
+      """Translate Norwegian length groups from the GUI to API names. 'Alle' is ignored."""
       df_lengthG = []
       
       for lg in lengthG:
@@ -95,6 +101,7 @@ def getLengthGroups(lengthG):
 # Translate norwegian gear groups to english for the API calls
 #----------------------------------------------------------------
 def getGearGroups(gearG):
+      """Translate Norwegian gear groups from the GUI to API names. 'Alle' is ignored."""
       df_gearG = []
       
       for gear in gearG:
@@ -110,3 +117,18 @@ def getGearGroups(gearG):
 
       return df_gearG
 
+@lru_cache(maxsize=1)
+def _vesselNames(csvFile):
+    """Read the vessel register once and return a dict {fiskeridirVesselId: name}."""
+    df = pd.read_csv(csvFile, sep=";", encoding="utf-8-sig",
+                     usecols=["fiskeridir.id", "fiskeridir.name"])
+    df = df.dropna()                                    # skip vessels without id or name
+    return dict(zip(df["fiskeridir.id"].astype(int), df["fiskeridir.name"]))
+
+
+def getVesselName(vesselId, csvFile=VESSEL_REG_FILE):
+    """Return the vessel name from the vessel register, or the ID as text if not found."""
+    try:
+        return _vesselNames(csvFile).get(int(vesselId), str(vesselId))
+    except (FileNotFoundError, ValueError, KeyError):
+        return str(vesselId)

@@ -38,6 +38,7 @@ SSB_PRICE_BASE      = (
 # SSB price endpoint builder
 # ---------------------------
 def build_ssb_url(endpoint: str, start: QDate, end: QDate) -> str:
+    """Add the month range [range(yyyyMmm,yyyyMmm)] from start to end to the SSB URL."""
     base = endpoint
     sY, sM = start.year(), start.month()
     eY, eM = end.year(), end.month()

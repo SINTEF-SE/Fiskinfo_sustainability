@@ -4,6 +4,7 @@ import logging
 from Options import*
 import math
 import csv
+from utility import getVesselName
 
 #--------------------------------------------
 # Helpers
@@ -58,9 +59,9 @@ def createJsonItem(kpi_data, nVessels, periodArray, dataList):
     #print(dataList)
     # ---- Static vessel metadata ----
     data = {
-        "vesselName": kpi_data.myVesselId,
+        "vessel_Id": kpi_data.myVesselId,
         "refVessels": list(kpi_data.refVesselIds),
-        "callSign": "",
+        "vesselName": getVesselName(kpi_data.myVesselId) ,
         "numberOfRefVessels": nVessels,
         "group": kpi_data.lengthG,
         "gear": kpi_data.gearG,

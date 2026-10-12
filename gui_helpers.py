@@ -16,14 +16,17 @@ from PySide6.QtWidgets import (
     https://gis.stackexchange.com/questions/350148/qcombobox-multiple-selection-pyqt5
 """
 class MultiComboBox(QComboBox):
+    """Drop down menu where more than one item can be checked."""
     class Delegate(QStyledItemDelegate):
-        # Subclass Delegate to increase item line spacing
+        """Item delegate that increases the item line spacing."""
         def sizeHint(self, option, index):
+            """Set a minimum height of 20 px for each item."""
             size = super().sizeHint(option, index)
             size.setHeight(max(20, size.height()))
             return size
 
     def __init__(self, *args, **kwargs):
+        """Make the combo box read only, and connect clicks and data changes."""
         super().__init__(*args, **kwargs)
 
         # Make the combo editable to set a custom text, but readonly
@@ -58,11 +61,12 @@ class MultiComboBox(QComboBox):
         self.model().dataChanged.connect(self.update_text)
 
     def resizeEvent(self, e):
-        # Recompute text to elide *after* resizing so updated width is used
+        """Recompute the shortened text after resizing, so the new width is used."""
         super().resizeEvent(e)
         self.update_text()
 
     def get_model(self) -> QStandardItemModel:
+        """Return the item model as QStandardItemModel."""
         # Perform "cast" on QAbstractItemModel to what QComboBox instantiates
         # to avoid linter complaints about it not being a QStandardItemModel
         model = self.model()
@@ -72,7 +76,7 @@ class MultiComboBox(QComboBox):
             raise ValueError(f'model is {type(model)}?')
 
     def handle_item_press(self, index: QModelIndex):
-        # Toggle checkbox of clicked on item; triggers dataChanged which updates the text
+        """Toggle the check box of the clicked item. Triggers dataChanged, which updates the text."""
         item = self.get_model().itemFromIndex(index)
         if item.checkState == Qt.CheckState.Checked:
             item.setCheckState(Qt.CheckState.Unchecked)
@@ -80,6 +84,7 @@ class MultiComboBox(QComboBox):
             item.setCheckState(Qt.CheckState.Checked)
 
     def update_text(self):
+        """Show the checked items as comma separated text, shortened with '...' if it does not fit."""
         texts = []
         model = self.get_model()
         for i in range(model.rowCount()):
@@ -94,7 +99,7 @@ class MultiComboBox(QComboBox):
         # print('update_text:', elided_text)
 
     def add_item(self, text, checked=False, data=None):
-        # Add a new "choice" with optional initial check state and data value
+        """Add one item with optional check state and data value. data defaults to text."""
         item = QStandardItem(text)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
@@ -102,14 +107,14 @@ class MultiComboBox(QComboBox):
         self.get_model().appendRow(item)
 
     def add_items(self, texts, checklist=None, datalist=None):
-        # Add a list of new "choices" with optional initial states and data values
+        """Add several items with optional check states and data values."""
         for i, text in enumerate(texts):
             checked = False if not checklist else checklist[i]
             data = None if not datalist else datalist[i]
             self.add_item(text, checked, data)
 
     def checked_items_data(self):
-        # Return a list of the checked items' data values (defaulted to item's text)
+        """Return the data values of the checked items (defaults to the item text)."""
         items = []
         model = self.get_model()
         for i in range(model.rowCount()):
@@ -119,7 +124,7 @@ class MultiComboBox(QComboBox):
         return items
 
     def checked_items_text(self):
-        # Return a list of tuple(text, data) for checked items
+        """Return a list of (text, data) for the checked items."""
         tds = []
         model = self.get_model()
         for i in range(model.rowCount()):
@@ -130,17 +135,20 @@ class MultiComboBox(QComboBox):
     
     
     def sizeHint(self):
+        """Default width 80 px."""
         base = super().sizeHint()
         return QSize(80, base.height())   # default width = 80 px
     
     
     def minimumSizeHint(self):
+        """Minimum width 80 px."""
         # Also required because many custom combos override this
         return QSize(80, super().minimumSizeHint().height())
 
 
     
     def showPopup(self):
+        """Open the list with a fixed width of 250 px."""
         view = self.view()                  # popup view (list)
         view.setMinimumWidth(250)           # width when expanded
         view.setMaximumWidth(250)           # optional

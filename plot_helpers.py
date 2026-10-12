@@ -7,6 +7,7 @@ import math
 
 
 def fmtValue(v):
+    """Format a bar value: no decimals from 100, one from 1, otherwise two. nan and None become '-'."""
     if v is None or math.isnan(v):
         return "–"
     if abs(v) >= 100:
@@ -23,6 +24,12 @@ def _markEmpty(ax, bars, values, text="ingen data"):
                     ha="center", va="bottom", rotation=90, fontsize=9, color="gray")
 
 def plot(x, y11, y21 = None, title = None, yLabel = None, text = None, label = None, tourLabel = None, allTourLabel = None, fName = "", show = False):
+    """Draw a bar plot with one bar per period for my vessel, and optionally for the reference group.
+
+    x is a list of (startDate, endDate). y11 and y21 are KPI lists where the first element (JSON key)
+    is skipped. tourLabel and allTourLabel are the number of trips shown inside the bars.
+    The plot is saved as PNG if fName is given, closed and returned for the PDF.
+    """
     # --- Global styling ---
     plt.style.use("seaborn-v0_8-whitegrid")   # Modern seaborn-like style
     #plt.style.use("seaborn-v0_8-paper")   # Modern seaborn-like style

@@ -56,6 +56,7 @@ PLOTS = [
 
 
 def plot_kpi(x, myValue, refValue, title, yLabel, nVessels, text, tourLabel = None, allTourLabel = None, fname = "", showRefG = False):
+    """Plot one KPI, with the reference group bars only if showRefG is True."""
     return plot(
         x, myValue,
         refValue if showRefG else None,
@@ -69,6 +70,10 @@ def plot_kpi(x, myValue, refValue, title, yLabel, nVessels, text, tourLabel = No
     )
 
 def createPlots(result, kpiData, text, checkBox, toPdfFile, toJsonFile, toCsvFile):
+    """Make the selected plots and save them to the PDF file, and save the plotted data to JSON and CSV.
+
+    Creates the output folders if missing. Does nothing if no KPI is selected.
+    """
     os.makedirs(OUTDIR, exist_ok=True)      # output/ is in .gitignore, so it is missing in a fresh clone
     for path in (toPdfFile, toJsonFile, toCsvFile):
         folder = os.path.dirname(path)

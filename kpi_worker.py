@@ -6,15 +6,21 @@ from KPI import getAllTripsInPeriods, getPricesInPeriod, kpiCalculations
 import Endpoints as ep
 
 class KPIWorker(QObject):
+    """Runs data collection and KPI calculations in a separate thread, so the GUI does not freeze."""
     finished = Signal(dict)
     error = Signal(str)
     progress = Signal(str)
 
     def __init__(self, kpiData):
+        """Store the GUIData input."""
         super().__init__()
         self.kpiData = kpiData
 
     def run(self):
+        """Calculate periods, fetch trips and prices, and calculate the KPIs.
+
+        Emits progress between the steps, finished with the results, or error if it fails.
+        """
         try:
             self.progress.emit("Beregner perioder …")
             periodArray = getPeriodDates(self.kpiData)

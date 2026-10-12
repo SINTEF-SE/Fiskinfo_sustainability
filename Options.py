@@ -43,22 +43,20 @@ SPECIES_GROUPS = [
     "BrownSeaweed", "OtherSeaweed", "FreshWaterFish", "FishFarming",
     "MarineMammals", "Seabird", "Other"
 ]
-
-# ----------------------------------------------------------------------
-# Vessel IDs, default values only. Can be changed in Innstillinger,
-# the selected values are then stored between sessions (QSettings)
-# ----------------------------------------------------------------------
-ID_MY_VESSEL        = 2013063493  # Gadus Njord
-ID_REF_VESSELS      = [1999001513, 2011054408, 2018101213, 2000013339, 2013063493]        # Nordland Havfiske
-#ID_REF_VESSELS      = []
-
 #---------------------------------------
 # Output files directory and file names
 #---------------------------------------
 OUTDIR      = 'output/'
-CSV_FILE    = OUTDIR + "kpi_Report.csv" 
-JSON_FILE  = OUTDIR + "kpi_Report.json"
+DATADIR     = 'data/'
+CSV_FILE    = OUTDIR + "kpi_Report.csv"
+JSON_FILE   = OUTDIR + "kpi_Report.json"
 PDF_FILE    = OUTDIR + "kpi_Report.pdf"
+
+# ----------------------------------------------------------------------
+# Optional file to get the vessel name from the vessel_Id
+# If the file does not exist, the vessel name will be equal to vessel_Id
+# ----------------------------------------------------------------------
+VESSEL_REG_FILE = DATADIR + "vessels_reg.csv"
 
 #-------------------------
 # Conversion factors

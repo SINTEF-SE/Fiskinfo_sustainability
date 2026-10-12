@@ -8,6 +8,10 @@ from PySide6.QtCore import QDate
 
 @dataclass(frozen=True)
 class GUIData:
+    """Input parameters for one KPI calculation. Group names are the API names.
+
+    refVesselIds empty means all vessels matching the filters.
+    """
     endDate: QDate
     lengthG: list[str]
     gearG: list[str]
@@ -20,6 +24,7 @@ class GUIData:
 
 @dataclass(frozen = True)
 class checkBoxes:
+    """State of the KPI check boxes. The names are used in plots.PLOTS."""
     eeoi: bool
     fui: bool
     catch: bool

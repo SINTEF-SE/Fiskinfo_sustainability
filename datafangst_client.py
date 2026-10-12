@@ -33,15 +33,16 @@ def _flatten_cell(v):
 # Clean Datafangst API Client
 # ------------------------------------------------------------
 class DatafangstClient(QObject):
+    """Client for the Datafangst API and the SSB API. Errors are logged and sent with the progress signal."""
     progress = Signal(str)
     def __init__(self, token: Optional[str] = None, base_url: str = None):
-        super().__init__()
         """
         Initialize the API client.
 
-        token     : OAuth2 Bearer token (recommended: set via env var)
-        base_url  : Base API endpoint
+        token     : OAuth2 Bearer token (recommended: set via env var). Currently hard coded for testing.
+        base_url  : Base API endpoint, default DATAFANGST_BASE_URL
         """
+        super().__init__()
 
         self.base_url = base_url or ep.DATAFANGST_BASE_URL
 
@@ -58,6 +59,7 @@ class DatafangstClient(QObject):
     # Internal logging
     # ------------------------------------------------------------
     def _log_response(self, response, *args, **kwargs):
+        """Log URL, status code and size of each response (requests response hook)."""
         logging.info(f"API Request: {response.url}")
         logging.info(f"Status: {response.status_code}, Bytes: {len(response.content)}")
 
@@ -66,6 +68,7 @@ class DatafangstClient(QObject):
     # ------------------------------------------------------------
     @property
     def headers(self) -> Dict[str, str]:
+        """HTTP headers with the bearer token."""
         return {
             "accept": "application/json",
             "Authorization": f"Bearer {self.token}"
@@ -75,6 +78,12 @@ class DatafangstClient(QObject):
     # CSV Writer
     # ------------------------------------------------------------
     def json_to_csv(self, json_data: Any, output_file: str, append: bool = False):
+        """Save an API response as CSV for Norwegian Excel.
+
+        Nested fields become columns, lists are written as text in one cell and the
+        owners column is removed. Columns that are empty for all items are removed,
+        except when appending, so the columns match the existing file.
+        """
         try:
             # Ensure folder exists
             folder = os.path.dirname(output_file)
@@ -117,6 +126,11 @@ class DatafangstClient(QObject):
         offset: int,
         vesselId: Optional[int | List[int]],
     ) -> Dict[str, Any]:
+        """Build the query parameters for an API request.
+
+        The parameter names depend on the endpoint: /trips and /hauls use other names
+        than the other endpoints. vesselId can be one ID or a list. Empty filters are not sent.
+        """
 
         params: Dict[str, Any] = {}
 
@@ -189,6 +203,11 @@ class DatafangstClient(QObject):
         print_out = False,
         auth: bool = False,
     ):
+        """Perform a GET request and return the JSON data, or None if it fails.
+
+        endpoint can be a full URL or a path relative to the base URL. The bearer token is
+        added if auth is True. The response can optionally be saved as CSV, logged or printed.
+        """
             
         if endpoint.startswith("http://") or endpoint.startswith("https://"):
             url = endpoint
@@ -257,6 +276,7 @@ class DatafangstClient(QObject):
         print_out: bool = False,
         auth: bool = False,
     ):
+        """Build the parameters with build_params and perform the request."""
         params = self.build_params(
             request_type=request_type,
             sDate=sDate,

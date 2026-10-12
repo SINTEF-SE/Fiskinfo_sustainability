@@ -1,5 +1,5 @@
 
-# kpi_module.py
+# KPI.py
 from typing import List, Optional, Any, Dict, Mapping, MutableMapping, Iterable
 import json
 import math
@@ -22,7 +22,7 @@ def _div(a: float, b: float) -> float:
     return a / b if b else math.nan
 
 def _new_client() -> DatafangstClient:
-    """Create a fresh API client (reads token from env if not passed)."""
+    """Create a new API client."""
     return DatafangstClient()
 
 def _safe_get_float(d: Dict[str, Any], key: str, default: float = 0.0) -> float:
@@ -33,15 +33,20 @@ def _safe_get_float(d: Dict[str, Any], key: str, default: float = 0.0) -> float:
         return default
     
 def _safe_get_string(d: Dict[str, Any], key: str, default: str = '') -> str:
-    """Get numeric key safely from dict, coercing to float."""
+    """Get key safely from dict, coercing to str. Returns default if it fails."""
     try:
         return str(d.get(key, default))
     except Exception:
         return default
     
 def _safe_get_dict(d: Mapping[str, Any], key: str, default: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """
+    Get dictionary safely from dict, coercing to dict.
+
+    Accepts a dict, a JSON object in a string or a list of (key, value) pairs.
+    Returns a copy of default (or {}) if the value is missing or cannot be converted.
+    """
     fallback: Dict[str, Any] = dict(default) if isinstance(default, dict) else {}
-    """Get dictionary safely from dict, coercing to dict."""
     
     try:
         value = d.get(key, None)
@@ -81,6 +86,7 @@ def _excludeTrips(myItems, allItems, sDate):
     first = (sDate.year(), sDate.month())
 
     def keep(tour):
+        """True if the trip does not end in the month of sDate."""
         end = date.fromisoformat(tour["end"][:10])     # "yyyy-MM-dd"
         return (end.year, end.month) != first
 
@@ -89,6 +95,7 @@ def _excludeTrips(myItems, allItems, sDate):
     return new_myList, new_allList
 
 def _getTripHours(startString, endString):
+    """Return the trip duration in hours between two UTC time strings."""
     startDateTime = _parse_utc_z_strptime(startString)
     endDateTime = _parse_utc_z_strptime(endString)
     timeDiff = endDateTime - startDateTime
@@ -96,6 +103,10 @@ def _getTripHours(startString, endString):
     return tripHours  
 
 def _parse_utc_z_strptime(s: str) -> datetime:
+    """Parse a UTC time string in one of the TIME_FORMATS.
+
+    Raises ValueError if the format is not supported, e.g. for missing times.
+    """
     last_err = None
     for fmt in TIME_FORMATS:
         try:
@@ -232,7 +243,7 @@ def kpiCalculations(gd: GUIData, tripsArray: List[Dict[str, Any]], priceList: Li
 
 
 # ---------------------------------------------------------------------
-#   getAllDatesInPeriod(endpoint, gd)
+#   getAllTripsInPeriods(endpoint, gd, periodArray)
 #
 #   This function will calculate the time periods, and for each period
 #   download all my trips and all trips for the reference group.
@@ -242,6 +253,15 @@ def kpiCalculations(gd: GUIData, tripsArray: List[Dict[str, Any]], priceList: Li
 # ---------------------------------------------------------------------
 
 def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDate, QDate]] ) -> tuple[int, list]:
+    """Fetch all trips for my vessel and the reference group in each period.
+
+    The trips are filtered on the length, gear and species groups and catch areas in gd,
+    and fetched with 100 trips per request. The start date is set one month earlier to
+    include trips that started before the period, and trips ending in that month are removed.
+
+    Returns (maxNoVessels, dataSet), where maxNoVessels is the largest number of reference
+    vessels in any period, and dataSet is a list of (myTrips, refTrips) per period.
+    """
     page_size = 100
     dataSet = []
     maxNoVessels = 0
@@ -309,6 +329,11 @@ def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDa
 
 
 def getPricesInPeriod(periodArray):
+    """Return the fuel price (NOK/liter) for each period.
+
+    Uses the SSB diesel price for the first month in the period minus PRICE_DIFF.
+    If SSB does not return a price, the price becomes -PRICE_DIFF.
+    """
     priceList = []
     ssb_client = _new_client()  # used only for request(); auth=False
     for dateTuple in periodArray:

@@ -23,6 +23,7 @@ import os
 
 
 def _safe_int(text: str, default: int = 0) -> int:
+    """Convert text to int, return default if it is not a whole number."""
     try:
         return int(text)
     except Exception:
@@ -31,21 +32,24 @@ def _safe_int(text: str, default: int = 0) -> int:
 
 
 class MainWindow(QMainWindow):
+    """Main window with input fields, KPI check boxes, API test options, menus and the output text box."""
     def __init__(self):
+        """Load the stored vessel settings, and build the window, input fields, check boxes and menus."""
         super().__init__()
 
         # -------------------------
         # Basic state
         # -------------------------
-        # My vessel and reference group are stored between sessions,
-        # the values in Options.py are only used the first time
+        # My vessel and reference group are stored between sessions in settings.ini.
+        # If no vessel is stored, it must be selected in Innstillinger before KPIs can be calculated
         self.settings = QSettings(os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.ini"), QSettings.IniFormat)
         try:
-            self.vesselId = int(self.settings.value("myVesselId", ID_MY_VESSEL))
-            self.refVesselIds = parseVesselIds(str(self.settings.value("refVesselIds", ",".join(map(str, ID_REF_VESSELS)))))
+            myId = str(self.settings.value("myVesselId", "")).strip()
+            self.vesselId = int(myId) if myId else None
+            self.refVesselIds = parseVesselIds(str(self.settings.value("refVesselIds", "")))
         except ValueError:
-            self.vesselId = ID_MY_VESSEL
-            self.refVesselIds = list(ID_REF_VESSELS)
+            self.vesselId = None
+            self.refVesselIds = []
         self.inputHasChanged = True
         self.nVessels = 0
         self.actionText = ""
@@ -468,6 +472,7 @@ class MainWindow(QMainWindow):
     # Track changes in input parameters
     # ---------------------------------
     def inputChanged(self):
+        """Recalculate the start date and mark the input as changed, so the KPIs are recalculated."""
         # Calculates start date from stopDate, span and periods
         self.startDate = self.stopDateEdit.date().addMonths(-(self.aggEdit.value()*self.resEdit.value()-1))
         # set day of startDate to the first day in the month
@@ -475,15 +480,18 @@ class MainWindow(QMainWindow):
         self.inputHasChanged = True
 
     def setInputChanged(self, state: bool):
+        """Set the flag telling whether the KPIs must be recalculated."""
         self.inputHasChanged = state
 
     def isInputChanged(self) -> bool:
+        """Return True if the KPIs must be recalculated."""
         return self.inputHasChanged
     
     # -------------------------
     # Printout to the textEditBox
     # -------------------------
     def printout(self, response):
+        """Write the API response as JSON to the text box if 'Vis API respons' is checked."""
         if self.infoOutput.isChecked(): 
             pretty = json.dumps(
                 response,
@@ -499,6 +507,7 @@ class MainWindow(QMainWindow):
     # API Button Handlers
     # -------------------------
     def getGear_button_clicked(self):
+        """Get all gear (public) and show/save the response."""
         toCsvFile = "output/gear.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_GEAR,
@@ -510,6 +519,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getGearGroups_button_clicked(self):
+        """Get the gear groups (public) and show/save the response."""
         toCsvFile = "output/gearGroups.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_GEAR_GROUPS,
@@ -521,6 +531,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getGearMainGroups_button_clicked(self):
+        """Get the gear main groups (public) and show/save the response."""
         toCsvFile = "output/gearMainGroups.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_GEAR_MAIN_GROUPS,
@@ -532,6 +543,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getVessels_button_clicked(self):
+        """Get all vessels (requires auth) and show/save the response."""
         toCsvFile = "output/vessels.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_VESSELS,
@@ -543,6 +555,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getVesselsFuel_button_clicked(self):
+        """Get vessel fuel in the selected period (requires auth) and show/save the response."""
         toCsvFile = "output/vesselsFuel.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_VESSEL_FUEL,
@@ -556,6 +569,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getVesselsLiveFuel_button_clicked(self):
+        """Get live vessel fuel (requires auth) and show/save the response."""
         toCsvFile = "output/vesselsLiveFuel.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_VESSEL_LIVE_FUEL,
@@ -567,6 +581,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getVesselsBenchmarks_button_clicked(self):
+        """Get vessel benchmarks (requires auth) and show/save the response."""
         toCsvFile = "output/benchmarks.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_VESSEL_BENCHMARKS,
@@ -578,6 +593,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getUser_button_clicked(self):
+        """Get the user (requires auth) and show/save the response."""
         toCsvFile = "output/user.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_USER,
@@ -589,6 +605,10 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getTrips_button_clicked(self):
+        """Get trips in the selected period and groups, and show/save the response.
+
+        Only one page is fetched, max 'Max antall responser' trips.
+        """
         toCsvFile = "output/trips.csv" if self.storeCsv.isChecked() else ""
         #vesselId = self.fiskdirId if self.myVessel.isChecked() else None
         vesselId = self.vesselId if self.myVessel.isChecked() else None
@@ -615,6 +635,7 @@ class MainWindow(QMainWindow):
 
 
     def getAvTripBenchmarks_button_clicked(self):
+        """Get average trip benchmarks in the selected period and groups, and show/save the response."""
         toCsvFile = "output/avTripBenchmarks.csv" if self.storeCsv.isChecked() else ""
         vesselId = self.vesselId if self.myVessel.isChecked() else None
         response = self.client.get(
@@ -631,6 +652,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getEEOI_button_clicked(self):
+        """Get EEOI in the selected period (requires auth) and show/save the response."""
         toCsvFile = "output/EEOI.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_EEOI,
@@ -645,6 +667,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getAvEEOI_button_clicked(self):
+        """Get average EEOI in the selected period and groups (requires auth) and show/save the response."""
         toCsvFile = "output/avEEOI.csv" if self.storeCsv.isChecked() else ""
         vesselId = self.vesselId if self.myVessel.isChecked() else None
 
@@ -664,6 +687,7 @@ class MainWindow(QMainWindow):
         self.printout(response)
 
     def getHaul_button_clicked(self):
+        """Get hauls in the selected period, groups and catch areas (requires auth) and show/save the response."""
         toCsvFile = "output/haul.csv" if self.storeCsv.isChecked() else ""
         vesselId = self.vesselId if self.myVessel.isChecked() else None
 
@@ -701,12 +725,14 @@ class MainWindow(QMainWindow):
     # Pef button placeholders
     # -------------------------
     def pef_button_clicked(self):
+        """Placeholder for the PEF calculation."""
         QMessageBox.information(self, "PEF", "Ikke implementert ennå.")
 
     # -------------------------
     # Setup: my vessel and reference group
     # -------------------------
     def setup_button_clicked(self):
+        """Open the Innstillinger dialog, and store the selected vessel and reference group."""
         dialog = SetupDialog(self.vesselId, self.refVesselIds, self)
         if dialog.exec() != QDialog.Accepted:
             return
@@ -724,10 +750,21 @@ class MainWindow(QMainWindow):
     # KPI calculate button handler
     # -------------------------
     def kpi_button_clicked(self):
-        # At least one KPI must be selected, otherwise there is nothing to plot or save
+        """Handler for 'Beregn KPI'.
+
+        If the input has changed, the KPIs are calculated in a separate thread (KPIWorker).
+        Otherwise only the plots and files are made again from the stored results.
+        """
         if self._busy:
             return
 
+        # My vessel must be selected, otherwise the API returns trips for all vessels
+        if self.vesselId is None:
+            QMessageBox.information(self, "Beregn KPI", "Velg ditt fartøy i Innstillinger først.")
+            self.setup_button_clicked()
+            return
+
+        # At least one KPI must be selected, otherwise there is nothing to plot or save
         kpiBoxes = [self.eeoi, self.fui, self.catch, self.fuel, self.fuelcost,
                     self.revenue, self.co2, self.dhd, self.vsme]
         if not any(box.isChecked() for box in kpiBoxes):
@@ -804,6 +841,7 @@ class MainWindow(QMainWindow):
       
             
     def on_kpi_finished(self, result):
+        """Store the KPI results, and make the plots, PDF, JSON and CSV files."""
         # Enable the calcButton
         self._busy = False
         self.calcButton.setDown(False)
@@ -820,6 +858,7 @@ class MainWindow(QMainWindow):
         
         
     def on_kpi_error(self, message):
+        """Show the error, and mark the input as changed so the next click recalculates."""
         # Enable the calcButton
         self._busy = False
         self.calcButton.setDown(False)
@@ -834,6 +873,7 @@ class MainWindow(QMainWindow):
     # Window close
     # -------------------------
     def closeEvent(self, event):
+        """Accept the close event."""
         event.accept()
 
 
