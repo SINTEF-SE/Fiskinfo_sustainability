@@ -15,6 +15,8 @@ class GUIData:
     locG: list[str]
     span: int
     noPeriods: int
+    myVesselId: int
+    refVesselIds: tuple[int, ...]       # empty → all vessels matching the filters
 
 @dataclass(frozen = True)
 class checkBoxes:

@@ -44,9 +44,10 @@ SPECIES_GROUPS = [
     "MarineMammals", "Seabird", "Other"
 ]
 
-# -------------------------
-# Vessel IDs
-# -------------------------
+# ----------------------------------------------------------------------
+# Vessel IDs, default values only. Can be changed in Innstillinger,
+# the selected values are then stored between sessions (QSettings)
+# ----------------------------------------------------------------------
 ID_MY_VESSEL        = 2013063493  # Gadus Njord
 ID_REF_VESSELS      = [1999001513, 2011054408, 2018101213, 2000013339, 2013063493]        # Nordland Havfiske
 #ID_REF_VESSELS      = []

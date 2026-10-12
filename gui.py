@@ -1,20 +1,23 @@
 
 from PySide6.QtWidgets import (
     QMainWindow, QToolBar, QCheckBox, QWidget, QPushButton, QLabel,
-    QDateEdit, QLineEdit, QSpinBox, QTextEdit, QMessageBox, QSizePolicy, QHBoxLayout, QFormLayout, QVBoxLayout
+    QDateEdit, QLineEdit, QSpinBox, QTextEdit, QMessageBox, QSizePolicy, QHBoxLayout, QFormLayout, QVBoxLayout,
+    QDialog
 )
 from PySide6.QtGui import QAction, QIcon
-from PySide6.QtCore import QSize, QDate, Qt, QThread
+from PySide6.QtCore import QSize, QDate, Qt, QThread, QSettings
 import json
 from gui_data import GUIData, checkBoxes
 from gui_helpers import MultiComboBox
 from datafangst_client import DatafangstClient
-from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group
+from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group, parseVesselIds
+from setup_dialog import SetupDialog
 from plots import createPlots
 from datetime import datetime
 from kpi_worker import KPIWorker
 from Options import *
 import Endpoints as ep
+import os
 
 
 
@@ -34,7 +37,15 @@ class MainWindow(QMainWindow):
         # -------------------------
         # Basic state
         # -------------------------
-        self.vesselId = ID_MY_VESSEL
+        # My vessel and reference group are stored between sessions,
+        # the values in Options.py are only used the first time
+        self.settings = QSettings(os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.ini"), QSettings.IniFormat)
+        try:
+            self.vesselId = int(self.settings.value("myVesselId", ID_MY_VESSEL))
+            self.refVesselIds = parseVesselIds(str(self.settings.value("refVesselIds", ",".join(map(str, ID_REF_VESSELS)))))
+        except ValueError:
+            self.vesselId = ID_MY_VESSEL
+            self.refVesselIds = list(ID_REF_VESSELS)
         self.inputHasChanged = True
         self.nVessels = 0
         self.actionText = ""
@@ -361,6 +372,7 @@ class MainWindow(QMainWindow):
         menu = self.menuBar()
         api_menu = menu.addMenu("Datafangst API")
         pef_menu = menu.addMenu("Pef")
+        setup_menu = menu.addMenu("Innstillinger")
        
 
         # API submenus
@@ -437,9 +449,16 @@ class MainWindow(QMainWindow):
         getPrice_action.triggered.connect(self.getPrice_button_clicked)
         price_menu.addAction(getPrice_action)
 
+        # --- PEF ---
         pef_action = QAction(QIcon("AppIcons/star--arrow.png"), "&PEF calc", self)
         pef_action.triggered.connect(self.pef_button_clicked)
         pef_menu.addAction(pef_action)
+
+        # --- Setup ---
+        setup_action = QAction(QIcon("AppIcons/user.png"), "&Innstillinger", self)
+        setup_action.triggered.connect(self.setup_button_clicked)
+        setup_menu.addAction(setup_action)
+
 
         # shared client
         self.client = DatafangstClient(None)
@@ -681,9 +700,25 @@ class MainWindow(QMainWindow):
     # -------------------------
     # Pef button placeholders
     # -------------------------
-    
     def pef_button_clicked(self):
         QMessageBox.information(self, "PEF", "Ikke implementert ennå.")
+
+    # -------------------------
+    # Setup: my vessel and reference group
+    # -------------------------
+    def setup_button_clicked(self):
+        dialog = SetupDialog(self.vesselId, self.refVesselIds, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        self.vesselId = dialog.myVesselId
+        self.refVesselIds = dialog.refVesselIds
+        self.settings.setValue("myVesselId", str(self.vesselId))
+        self.settings.setValue("refVesselIds", ",".join(map(str, self.refVesselIds)))
+
+        self.inputChanged()     # new vessels → KPIs must be recalculated
+        refText = f"{len(self.refVesselIds)} fartøy" if self.refVesselIds else "alle fartøy som passer med filtrene"
+        self.outTextEdit.append(f"Mitt fartøy: {self.vesselId}, referansegruppe: {refText}")
 
     # -------------------------
     # KPI calculate button handler
@@ -730,6 +765,8 @@ class MainWindow(QMainWindow):
                 locG=splitCatchLocation(self.locationText.toPlainText()),
                 span=self.aggEdit.value(),
                 noPeriods=self.resEdit.value(),
+                myVesselId=self.vesselId,
+                refVesselIds=tuple(self.refVesselIds),
             )
 
             # Start worker thread

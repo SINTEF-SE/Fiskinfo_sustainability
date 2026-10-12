@@ -1,7 +1,21 @@
 
 
 
+import re
 from typing import List
+
+
+# split vessel ID text into a list of ints based on commas, semicolons, spaces and line breaks
+# raises ValueError with the offending text if an ID is not a whole number
+def parseVesselIds(field_text):
+    ids = []
+    for part in re.split(r"[\s,;]+", field_text.strip()):
+        if part == "":
+            continue
+        if not part.isdigit():
+            raise ValueError(part)
+        ids.append(int(part))
+    return list(dict.fromkeys(ids))     # remove duplicates, keep order
 
 
 # split catch location text into list of locations based on comma and line breaks

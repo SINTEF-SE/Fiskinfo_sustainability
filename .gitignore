@@ -6,6 +6,7 @@ data/
 Oldfiles/
 Pipfile
 Pipfile.lock
+settings.ini
 *.csv
 *.json
 *_old.py

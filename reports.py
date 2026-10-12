@@ -58,7 +58,8 @@ def createJsonItem(kpi_data, nVessels, periodArray, dataList):
     #print(dataList)
     # ---- Static vessel metadata ----
     data = {
-        "vesselName": ID_MY_VESSEL,
+        "vesselName": kpi_data.myVesselId,
+        "refVessels": list(kpi_data.refVesselIds),
         "callSign": "",
         "numberOfRefVessels": nVessels,
         "group": kpi_data.lengthG,

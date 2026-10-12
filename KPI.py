@@ -262,7 +262,7 @@ def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDa
                 endpoint, sDate=sDate, eDate=dateTuple[1],
                 vesselGroups=gd.lengthG, gearGroups=gd.gearG,
                 speciesGroups=gd.specG, locationGroups=gd.locG,
-                vesselId = ID_MY_VESSEL, limit = page_size, offset = offset
+                vesselId = gd.myVesselId, limit = page_size, offset = offset
             ) or {}
             
             if not page or not isinstance(page, list):
@@ -285,7 +285,7 @@ def getAllTripsInPeriods(endpoint: str, gd: GUIData, periodArray: List[tuple[QDa
                 endpoint, sDate=sDate, eDate=dateTuple[1],
                 vesselGroups=gd.lengthG, gearGroups=gd.gearG,
                 speciesGroups=gd.specG, locationGroups=gd.locG,
-                vesselId = ID_REF_VESSELS,  # reference group
+                vesselId = list(gd.refVesselIds),  # reference group, empty → all vessels matching the filters
                 limit = page_size, offset = offset
             ) or {}
 

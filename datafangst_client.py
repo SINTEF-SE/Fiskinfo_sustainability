@@ -115,7 +115,7 @@ class DatafangstClient(QObject):
         locationGroups: List[str],
         limit: int,
         offset: int,
-        vesselId: Optional[int],
+        vesselId: Optional[int | List[int]],
     ) -> Dict[str, Any]:
 
         params: Dict[str, Any] = {}
@@ -162,10 +162,11 @@ class DatafangstClient(QObject):
             params["catchLocations"] = locationGroups
 
         if vesselId:
+            ids = list(vesselId) if isinstance(vesselId, (list, tuple)) else [vesselId]   # API expects list
             if (request_type.endswith("/trips") or request_type.endswith("/hauls")):
-                params["fiskeridirVesselIds"] = [vesselId]
+                params["fiskeridirVesselIds"] = ids
             else:
-                params["vesselIds"] = [vesselId]   # API expects list
+                params["vesselIds"] = ids
 
         if limit:
             params["limit"] = limit
@@ -249,7 +250,7 @@ class DatafangstClient(QObject):
         locationGroups=None,
         limit: int = 0,
         offset: int = 0,
-        vesselId: Optional[int] = None,
+        vesselId: Optional[int | List[int]] = None,
         csv_file: str = "",
         append_csv: bool = False,
         log_json: bool = False,
