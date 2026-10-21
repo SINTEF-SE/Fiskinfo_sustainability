@@ -118,17 +118,31 @@ def getGearGroups(gearG):
       return df_gearG
 
 @lru_cache(maxsize=1)
-def _vesselNames(csvFile):
-    """Read the vessel register once and return a dict {fiskeridirVesselId: name}."""
+def _vesselRegister(csvFile):
+    """Read the vessel register once and return a dict {fiskeridirVesselId: (name, callSign)}.
+
+    Missing name or call sign is returned as an empty string.
+    """
     df = pd.read_csv(csvFile, sep=";", encoding="utf-8-sig",
-                     usecols=["fiskeridir.id", "fiskeridir.name"])
-    df = df.dropna()                                    # skip vessels without id or name
-    return dict(zip(df["fiskeridir.id"].astype(int), df["fiskeridir.name"]))
+                     usecols=["fiskeridir.id", "fiskeridir.name", "fiskeridir.callSign"])
+    df = df.dropna(subset=["fiskeridir.id"]).fillna("")    # skip vessels without id
+    return dict(zip(df["fiskeridir.id"].astype(int),
+                    zip(df["fiskeridir.name"], df["fiskeridir.callSign"])))
+
+
+def _lookupVessel(vesselId, csvFile):
+    """Return (name, callSign) from the vessel register, or ('', '') if not found."""
+    try:
+        return _vesselRegister(csvFile).get(int(vesselId), ("", ""))
+    except (FileNotFoundError, ValueError, KeyError):
+        return ("", "")
 
 
 def getVesselName(vesselId, csvFile=VESSEL_REG_FILE):
     """Return the vessel name from the vessel register, or the ID as text if not found."""
-    try:
-        return _vesselNames(csvFile).get(int(vesselId), str(vesselId))
-    except (FileNotFoundError, ValueError, KeyError):
-        return str(vesselId)
+    return _lookupVessel(vesselId, csvFile)[0] or str(vesselId)
+
+
+def getVesselCallSign(vesselId, csvFile=VESSEL_REG_FILE):
+    """Return the call sign from the vessel register, or '' if not found."""
+    return _lookupVessel(vesselId, csvFile)[1]

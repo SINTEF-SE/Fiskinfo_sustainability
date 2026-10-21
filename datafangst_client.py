@@ -71,7 +71,7 @@ class DatafangstClient(QObject):
         """HTTP headers with the bearer token."""
         return {
             "accept": "application/json",
-            "Authorization": f"Bearer {self.token}"
+            #"Authorization": f"Bearer {self.token}"
         }
 
     # ------------------------------------------------------------

@@ -11,7 +11,7 @@ import os
 #---------------------------------------------------------------------------------------------
 PLOTS = [
     ("eeoi",     "eeoi",                        "EEOI aggregert over {months} måneder",
-                 "EEOI",                        "myEeoiList",            "refEeoiList",              False),
+                 "g CO2e / tonn / nm",                        "myEeoiList",            "refEeoiList",              False),
     ("fui",      "fui",                         "Fuel Use Intensity aggregert over {months} måneder",
                  "Liter / tonn fangst",         "myFuiList",             "refFuiList",               False),
     ("fui",      "cui",                         "Carbon Use Intensity aggregert over {months} måneder",
@@ -44,6 +44,8 @@ PLOTS = [
                  "Dager",                       "daysPerTripList",       "refDaysPerTripList",       True),
     ("dhd",      "distansePerTur",              "Gj. snittlig seilt distanse per tur, {months} mnd perioder",
                  "Nautiske mil",                "distancePerTripList",   "refDistancePerTripList",   True),
+    ("dhd",      "Total distanse",              "Totalt seilt distanse, {months} mnd perioder",
+                 "Nautiske mil",                "myDistanceList",         "refDistanceList",           True),
     ("vsme",     "UtslippPerSlagsinntekt",      "Totale utslipp delt på salgsinntekt (VSME krav), {months} mnd perioder",
                  " g CO2e / NOK",               "myCO2PerRevenueList",   "refCO2PerRevenueList",     False),
     ("vsme",     "energi",                      "Energiforbruk (VSME krav), {months} mnd perioder",

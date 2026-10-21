@@ -547,7 +547,7 @@ class MainWindow(QMainWindow):
         toCsvFile = "output/vessels.csv" if self.storeCsv.isChecked() else ""
         response = self.client.get(
             ep.E_VESSELS,
-            auth=True,
+            auth=False,
             print_out=self.infoOutput.isChecked(),
             csv_file=toCsvFile,
             append_csv=self.appendCsv.isChecked()
@@ -679,7 +679,7 @@ class MainWindow(QMainWindow):
             vesselGroups=getLengthGroups(self.vesselCombo.checked_items_data()),
             speciesGroups=self.speciesCombo.checked_items_data(),
             vesselId=vesselId,
-            auth=True,
+            auth=False,
             print_out=self.infoOutput.isChecked(),
             csv_file=toCsvFile,
             append_csv=self.appendCsv.isChecked()
@@ -700,7 +700,7 @@ class MainWindow(QMainWindow):
             speciesGroups=self.speciesCombo.checked_items_data(),
             locationGroups=splitCatchLocation(self.locationText.toPlainText()),
             vesselId=vesselId,
-            auth=True,
+            auth=False,
             print_out=self.infoOutput.isChecked(),
             csv_file=toCsvFile,
             append_csv=self.appendCsv.isChecked()

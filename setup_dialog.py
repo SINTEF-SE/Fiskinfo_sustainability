@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtCore import QRegularExpression, Qt
 import os
-from utility import parseVesselIds, getVesselName
+from utility import parseVesselIds, getVesselName, getVesselCallSign
 from Options import *
 
 
@@ -24,6 +24,7 @@ class SetupDialog(QDialog):
         # Values returned to the caller when the dialog is accepted
         self.myVesselId = myVesselId
         self.refVesselIds = list(refVesselIds)
+        #self.callSign = callSign
 
         self.setWindowTitle("Innstillinger")
         self.setMinimumWidth(420)
@@ -48,6 +49,16 @@ class SetupDialog(QDialog):
         self.myVesselName.setFocusPolicy(Qt.NoFocus)
         self.myVesselName.setToolTip(f"Fartøynavn hentet fra {VESSEL_REG_FILE}")
         form.addRow("Fartøynavn:", self.myVesselName)
+
+        # Call sign for my vessel, looked up in VESSEL_REG_FILE (read only)
+        self.myCallSign = QLineEdit()
+        self.myCallSign.setMinimumHeight(30)
+        self.myCallSign.setReadOnly(True)
+        self.myCallSign.setFocusPolicy(Qt.NoFocus)
+        self.myCallSign.setStyleSheet("QLineEdit { background-color: #EEEEEE; color: black; }")
+        self.myCallSign.setToolTip(f"Kallesignal hentet fra {VESSEL_REG_FILE}")
+        form.addRow("Kallesignal:", self.myCallSign)
+
         self.myVesselEdit.textChanged.connect(self.updateVesselName)
         self.updateVesselName(self.myVesselEdit.text())
 
@@ -71,8 +82,9 @@ class SetupDialog(QDialog):
         vbox.addWidget(buttons)
 
     def updateVesselName(self, text: str):
-        """Show the name of my vessel, or why it could not be found."""
+        """Show the name and call sign of my vessel, or why it could not be found."""
         text = text.strip()
+        callSign = ""
         if not text:
             name, found = "", True
         elif not os.path.exists(VESSEL_REG_FILE):
@@ -82,8 +94,11 @@ class SetupDialog(QDialog):
             found = name != text                    # getVesselName returns the ID when the name is not found
             if not found:
                 name = "Ukjent fartøy-ID"
+            else:
+                callSign = getVesselCallSign(text) or "–"      # some vessels have no call sign
 
         self.myVesselName.setText(name)
+        self.myCallSign.setText(callSign)
         color = "black" if found else "#B00020"
         self.myVesselName.setStyleSheet(f"QLineEdit {{ background-color: #EEEEEE; color: {color}; }}")
 

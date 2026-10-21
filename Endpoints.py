@@ -34,6 +34,13 @@ SSB_PRICE_BASE      = (
                     "&valueCodes[ContentsCode]=Priser&valueCodes[Tid]="
                     )
 
+# ---------------------------------------
+# Fiskeridirektoratet Endpoint constants
+# ---------------------------------------
+FISKDIR_BASE_URL    = "https://api.fiskeridir.no/"
+
+FD_VESSELS          = "vessel-api/api/v1/vessels"
+
 # ---------------------------
 # SSB price endpoint builder
 # ---------------------------
