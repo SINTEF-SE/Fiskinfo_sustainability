@@ -123,6 +123,7 @@ def _parse_utc_z_strptime(s: str) -> datetime:
 # of each list and become column names in the JSON and CSV files.
 # ---------------------------------------------------------------------
 KPI_KEYS = [
+#    KPI name             my dict key              my JSON key                      ref dict key                ref JSON key
     ("catch",             "myCatchList",           "Fangst",                        "refCatchList",             "refFangst"),
     ("catchValue",        "myCatchValueList",      "FangstVerdi",                   "refCatchValueList",        "refFangstVerdi"),
     ("fuel",              "myFuelList",            "Drivstofforbruk",               "refFuelList",              "refDrivstofforbruk"),
@@ -149,7 +150,7 @@ KPI_KEYS = [
 
 def _sumTrips(trips: List[Dict[str, Any]]) -> Dict[str, float]:
     """Sum catch, value, fuel, distance and hours over all trips in a period."""
-    s = {"n": len(trips), "weight": 0.0, "price": 0.0, "fuel": 0.0,
+    s = {"n": len(trips), "weight": 0.0, "price": 0.0, "fuel": 0.0, "fuelFossil": 0.0,
          "distance": 0.0, "hours": 0.0, "weightXdistance": 0.0}
 
     for tur in trips:
@@ -159,10 +160,12 @@ def _sumTrips(trips: List[Dict[str, Any]]) -> Dict[str, float]:
         fuel = _safe_get_float(tur, 'fuelConsumption')
         if (fuel == 0):
             fuel = _safe_get_float(tur, 'fuelConsumptionEstimatedOnly')
+        year = date.fromisoformat(tur["end"][:10]).year
 
         s["weight"] += tripWeight
         s["price"] += _safe_get_float(delivery, 'totalPriceForFisher')
         s["fuel"] += fuel
+        s["fuelFossil"] += fuel * FUEL_FACTOR_BY_YEAR.get(year, FUEL_FACTOR_DEFAULT)
         s["distance"] += tripDistance
         s["hours"] += _getTripHours(_safe_get_string(tur, 'start'), _safe_get_string(tur, 'end'))
         s["weightXdistance"] += tripWeight/1000*tripDistance          # (ton * nm)
@@ -178,7 +181,7 @@ def _periodKpis(s: Dict[str, float], fuelPrice: float, nVessels: int) -> Dict[st
     """
     n = s["n"]
     fuelCost = s["fuel"] * fuelPrice                                    # Total fuel cost in the period
-    totCO2 = s["fuel"] * CO2_FACTOR                                     # Total CO2 in the period (kg)
+    totCO2 = s["fuelFossil"] * CO2_FACTOR                                     # Total CO2 in the period (kg)
 
     return {
         "catch":             _div(s["weight"], nVessels) / 1000,                    # (kg → tonn)

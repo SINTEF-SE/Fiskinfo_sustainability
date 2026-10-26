@@ -25,8 +25,7 @@ class GUIData:
 @dataclass(frozen = True)
 class checkBoxes:
     """State of the KPI check boxes. The names are used in plots.PLOTS."""
-    eeoi: bool
-    fui: bool
+    intensity: bool
     catch: bool
     fuel: bool
     fuelcost: bool

@@ -4,13 +4,13 @@ from PySide6.QtWidgets import (
     QDateEdit, QLineEdit, QSpinBox, QTextEdit, QMessageBox, QSizePolicy, QHBoxLayout, QFormLayout, QVBoxLayout,
     QDialog
 )
-from PySide6.QtGui import QAction, QIcon
-from PySide6.QtCore import QSize, QDate, Qt, QThread, QSettings
+from PySide6.QtGui import QAction, QIcon, QRegularExpressionValidator
+from PySide6.QtCore import QSize, QDate, Qt, QThread, QSettings, QRegularExpression
 import json
 from gui_data import GUIData, checkBoxes
 from gui_helpers import MultiComboBox
 from datafangst_client import DatafangstClient
-from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group, parseVesselIds
+from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group, parseVesselIds, getVesselCallSign
 from setup_dialog import SetupDialog
 from plots import createPlots
 from datetime import datetime
@@ -262,15 +262,15 @@ class MainWindow(QMainWindow):
         #------------------------------------
 
         # EEOI (KPI-01)
-        self.eeoi = QCheckBox("EEOI")
-        self.eeoi.setChecked(True)
-        inLeftForm.addRow("", self.eeoi)
+        self.intensity = QCheckBox("Utslippsintensiteter")
+        self.intensity.setChecked(True)
+        inLeftForm.addRow("", self.intensity)
 
         # FUI (KPI-02)
     
-        self.fui = QCheckBox("FUI")
-        self.fui.setChecked(True)
-        inLeftForm.addRow("", self.fui)
+        #self.fui = QCheckBox("FUI")
+        #self.fui.setChecked(True)
+        #inLeftForm.addRow("", self.fui)
         
         # Catch & catch value (KPI-05)
         self.catch = QCheckBox("Fangst og fangstverdi")
@@ -362,6 +362,20 @@ class MainWindow(QMainWindow):
         #self.limitEdit.textChanged.connect(self.inputChanged)
         inRightForm.addRow("", self.limitEdit)
 
+        # Label for trip ID
+        self.tripIdLabel = QLabel("Trip ID")
+        self.tripIdLabel.setStyleSheet(f"QLabel {{ color: {API_TEXT_COL}; }}")
+        inRightForm.addRow("", self.tripIdLabel)
+
+        # Trip ID for AIS/VMS positions
+        self.tripIdEdit = QLineEdit()
+        self.tripIdEdit.setMinimumWidth(80)
+        self.tripIdEdit.setMinimumHeight(30)
+        self.tripIdEdit.setStyleSheet(f"QLineEdit {{ background-color: {BG_FIELD_COL}; color: {API_TEXT_COL}; }}")
+        self.tripIdEdit.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{1,15}")))   # digits only
+        self.tripIdEdit.setToolTip("Tur-ID fra 'Get Trips'. \nGjelder kun for 'Get AIS/VMS' \nHvis tom brukes valgt periode")
+        inRightForm.addRow("", self.tripIdEdit)
+
 
         # -------------------------
         # Toolbar & Menus
@@ -380,12 +394,18 @@ class MainWindow(QMainWindow):
        
 
         # API submenus
+        ais_menu = api_menu.addMenu("Ais/Vms")
         gear_menu = api_menu.addMenu("Gear")
         vessels_menu = api_menu.addMenu("Vessels")
         user_menu = api_menu.addMenu("User")
         trip_menu = api_menu.addMenu("Trip")
         haul_menu = api_menu.addMenu("Haul")
         price_menu = api_menu.addMenu("Price")
+
+        # --- AIS / VMS actions ---
+        getAisVms_action = QAction(QIcon("AppIcons/bug.png"), "&Get Ais/Vms tracks", self)
+        getAisVms_action.triggered.connect(self.getAisVms_button_clicked)
+        ais_menu.addAction(getAisVms_action)
 
         # --- Gear actions ---
         getGear_action = QAction(QIcon("AppIcons/bug.png"), "&Get Gear", self)
@@ -506,6 +526,40 @@ class MainWindow(QMainWindow):
     # -------------------------
     # API Button Handlers
     # -------------------------
+
+    def getAisVms_button_clicked(self):
+        """Get AIS and VMS positions (public) and show/save the response.
+
+        If 'Mitt fartøy' is checked, the call sign of my vessel from the vessel register is sent.
+        If a trip ID is given, the positions for that trip are fetched instead of the selected period.
+        """
+        toCsvFile = "output/aisVms.csv" if self.storeCsv.isChecked() else ""
+        tripId = _safe_int(self.tripIdEdit.text().strip(), 0) or None
+
+        callSign = None
+        if self.myVessel.isChecked():
+            callSign = getVesselCallSign(self.vesselId) if self.vesselId is not None else ""
+            if not callSign and tripId is None:
+                self.outTextEdit.append(f"Fant ikke kallesignal for fartøy {self.vesselId} i {VESSEL_REG_FILE}")
+                return
+            self.outTextEdit.append(f"Kallesignal: {callSign or '–'}")
+        if tripId is not None:
+            self.outTextEdit.append(f"Trip ID: {tripId}")
+
+        # The trip gives the time span, so the selected period is only used without a trip ID
+        response = self.client.get(
+            ep.E_AIS_VMS,
+            sDate=self.startDate if tripId is None else QDate(),
+            eDate=self.stopDateEdit.date() if tripId is None else QDate(),
+            callSign=callSign or None,
+            tripId=tripId,
+            auth=False,  # public
+            print_out=self.infoOutput.isChecked(),
+            csv_file=toCsvFile,
+            append_csv=self.appendCsv.isChecked()
+        )
+        self.printout(response)
+
     def getGear_button_clicked(self):
         """Get all gear (public) and show/save the response."""
         toCsvFile = "output/gear.csv" if self.storeCsv.isChecked() else ""
@@ -631,6 +685,8 @@ class MainWindow(QMainWindow):
         self.printout(response)
         if (response is not None):
             self.outTextEdit.append(f"Antall turer: {len(response)}")
+            tripIds = [trip.get("tripId") for trip in response]
+            self.outTextEdit.append(f"Trip ID: {', '.join(str(t) for t in tripIds)}")
 
 
 
@@ -765,7 +821,7 @@ class MainWindow(QMainWindow):
             return
 
         # At least one KPI must be selected, otherwise there is nothing to plot or save
-        kpiBoxes = [self.eeoi, self.fui, self.catch, self.fuel, self.fuelcost,
+        kpiBoxes = [self.intensity, self.catch, self.fuel, self.fuelcost,
                     self.revenue, self.co2, self.dhd, self.vsme]
         if not any(box.isChecked() for box in kpiBoxes):
             QMessageBox.information(self, "Beregn KPI", "Velg minst én KPI som skal beregnes.")
@@ -773,8 +829,8 @@ class MainWindow(QMainWindow):
 
         # Get CheckBox states
         self.myCheckBoxes = checkBoxes(
-            self.eeoi.isChecked(),
-            self.fui.isChecked(),
+            self.intensity.isChecked(),
+            #self.fui.isChecked(),
             self.catch.isChecked(),
             self.fuel.isChecked(),
             self.fuelcost.isChecked(),

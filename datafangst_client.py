@@ -125,11 +125,14 @@ class DatafangstClient(QObject):
         limit: int,
         offset: int,
         vesselId: Optional[int | List[int]],
+        callSign: Optional[str] = None,
+        tripId: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Build the query parameters for an API request.
 
         The parameter names depend on the endpoint: /trips and /hauls use other names
         than the other endpoints. vesselId can be one ID or a list. Empty filters are not sent.
+        callSign and tripId are only supported by /ais_vms_positions, and are ignored for other endpoints.
         """
 
         params: Dict[str, Any] = {}
@@ -181,6 +184,18 @@ class DatafangstClient(QObject):
                 params["fiskeridirVesselIds"] = ids
             else:
                 params["vesselIds"] = ids
+
+        if callSign:
+            if request_type.endswith("/ais_vms_positions"):
+                params["callSign"] = callSign
+            else:
+                logging.warning(f"callSign is not supported by {request_type}, ignored")
+
+        if tripId:
+            if request_type.endswith("/ais_vms_positions"):
+                params["tripId"] = tripId
+            else:
+                logging.warning(f"tripId is not supported by {request_type}, ignored")
 
         if limit:
             params["limit"] = limit
@@ -263,6 +278,8 @@ class DatafangstClient(QObject):
         request_type: str,
         sDate=QDate(),
         eDate=QDate(),
+        callSign=None,
+        tripId: Optional[int] = None,
         vesselGroups=None,
         gearGroups=None,
         speciesGroups=None,
@@ -288,6 +305,8 @@ class DatafangstClient(QObject):
             limit=limit,
             offset=offset,
             vesselId=vesselId,
+            callSign=callSign,
+            tripId=tripId,
         )
 
         return self.request(

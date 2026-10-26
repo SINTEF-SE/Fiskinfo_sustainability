@@ -78,3 +78,12 @@ TIME_FORMATS = [
     "%Y-%m-%dT%H:%M:%SZ",      # no fractional seconds
     "%Y-%m-%dT%H:%M:%S.%fZ",   # with fractional seconds
 ]
+
+# Correction factor for fuel containing HVO, consumption per year. for 2027 HVO-factor is 8%
+FUEL_FACTOR_BY_YEAR = {
+    2025: 0.94,
+    2026: 0.93,
+    2027: 0.92,
+    2028: 0.92,     # must be filled in when the HVO factor is known for 2028
+}
+FUEL_FACTOR_DEFAULT = 1.0      # used for years not in the table

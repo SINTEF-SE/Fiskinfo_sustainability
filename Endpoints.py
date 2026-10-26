@@ -5,6 +5,8 @@ from PySide6.QtCore import QDate
 # ------------------------------
 DATAFANGST_BASE_URL  = "https://api.dev.datafangst.orcalabs.no/"
 
+E_AIS_VMS            = "v1.0/ais_vms_positions"
+
 E_GEAR               = "v1.0/gear"
 E_GEAR_GROUPS        = "v1.0/gear_groups"
 E_GEAR_MAIN_GROUPS   = "v1.0/gear_main_groups"
