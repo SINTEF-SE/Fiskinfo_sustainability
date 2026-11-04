@@ -217,11 +217,13 @@ class DatafangstClient(QObject):
         log_json: bool = False,
         print_out = False,
         auth: bool = False,
+        timeout: Optional[float] = None,
     ):
         """Perform a GET request and return the JSON data, or None if it fails.
 
         endpoint can be a full URL or a path relative to the base URL. The bearer token is
         added if auth is True. The response can optionally be saved as CSV, logged or printed.
+        timeout is the number of seconds to wait for the server, None waits as long as it takes.
         """
             
         if endpoint.startswith("http://") or endpoint.startswith("https://"):
@@ -236,10 +238,11 @@ class DatafangstClient(QObject):
             headers["Authorization"] = f"Bearer {self.token}"
 
         try:
-            resp = self.session.get(url, headers=headers, params=params)
+            resp = self.session.get(url, headers=headers, params=params, timeout=timeout)
             resp.raise_for_status()
         except requests.exceptions.RequestException as e:
-            if (resp.status_code == 404):
+            # e.response is None for timeouts and connection errors
+            if e.response is not None and e.response.status_code == 404:
                 logging.error("This request requires authorization")
                 self.progress.emit("This request requires authorization")
             else:
@@ -292,6 +295,7 @@ class DatafangstClient(QObject):
         log_json: bool = False,
         print_out: bool = False,
         auth: bool = False,
+        timeout: Optional[float] = None,
     ):
         """Build the parameters with build_params and perform the request."""
         params = self.build_params(
@@ -316,6 +320,7 @@ class DatafangstClient(QObject):
             append_csv=append_csv,
             log_json=log_json,
             print_out=print_out,
-            auth=auth
+            auth=auth,
+            timeout=timeout,
         )
 

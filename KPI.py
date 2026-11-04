@@ -191,13 +191,13 @@ def _periodKpis(s: Dict[str, float], fuelPrice: float, nVessels: int) -> Dict[st
         "fuelCost":          _div(fuelCost, nVessels) / 1000 / 1000,                # (NOK → mill NOK)
         "totCO2":            _div(totCO2, nVessels) / 1000,                         # (kg → tonn)
         "co2PerTrip":        _div(totCO2, n) / 1000,                                # (kg → tonn)
-        "distance":          s["distance"],                                    # (meter), not averaged per vessel
-        "hours":             s["hours"],                                            # not averaged per vessel
+        "distance":          s["distance"] / nVessels,                              # Nm
+        "hours":             s["hours"] / 1000,                                     # Sjekk om dette skal deles på nVessels
         "weightPerTrip":     _div(s["weight"], n) / 1000,                           # (kg → tonn)
         "catchValuePerTrip": _div(s["price"], n) / 1000 / 1000,                     # (NOK → mill NOK)
         "daysPerTrip":       _div(_div(s["hours"], HOURS_IN_DAY), n),
         "fuelPerTrip":       _div(s["fuel"], n) / 1000,                             # (liter → 1000 liter)
-        "distancePerTrip":   _div(s["distance"], n),                           # (meter → nautisk mil)
+        "distancePerTrip":   _div(s["distance"], n),                                
         "eeoi":              _div(totCO2, s["weightXdistance"]) * 1000,             # (kg CO2 / (ton*nm) → g CO2 / (ton*nm))
         "fui":               _div(s["fuel"], s["weight"]) * 1000,                   # (liter / kg → liter / ton)
         "cui":               _div(totCO2, s["weight"]) * 1000,                      # (kg CO2e / kg → kg CO2e / ton)

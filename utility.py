@@ -1,9 +1,6 @@
 
 import re
-from typing import List
-import pandas as pd
-from functools import lru_cache
-from Options import VESSEL_REG_FILE
+from typing import List, NamedTuple
 
 
 def parseVesselIds(field_text):
@@ -117,32 +114,59 @@ def getGearGroups(gearG):
 
       return df_gearG
 
-@lru_cache(maxsize=1)
-def _vesselRegister(csvFile):
-    """Read the vessel register once and return a dict {fiskeridirVesselId: (name, callSign)}.
+class Vessel(NamedTuple):
+    """One vessel in the vessel register. owners are the owner names, only kept in memory (may be private persons)."""
+    id: int
+    name: str
+    callSign: str
+    owners: tuple[str, ...]
 
-    Missing name or call sign is returned as an empty string.
+
+# Vessel register from the vessels endpoint, {fiskeridirVesselId: (name, callSign)}.
+# Filled by setVesselRegister when VesselWorker has fetched the vessels at start up.
+_vesselRegister: dict[int, tuple[str, str]] = {}
+
+
+def parseVessels(data) -> List[Vessel]:
+    """Return a list of Vessel from the vessels response, sorted by name.
+
+    Vessels without Fiskeridir ID are skipped. Missing name or call sign is returned as an empty string.
     """
-    df = pd.read_csv(csvFile, sep=";", encoding="utf-8-sig",
-                     usecols=["fiskeridir.id", "fiskeridir.name", "fiskeridir.callSign"])
-    df = df.dropna(subset=["fiskeridir.id"]).fillna("")    # skip vessels without id
-    return dict(zip(df["fiskeridir.id"].astype(int),
-                    zip(df["fiskeridir.name"], df["fiskeridir.callSign"])))
+    vessels = []
+    for v in data or []:
+        fd = v.get("fiskeridir") or {}
+        if fd.get("id") is None:
+            continue
+        owners = tuple(o["name"].strip() for o in fd.get("owners") or [] if (o.get("name") or "").strip())
+        vessels.append(Vessel(int(fd["id"]), (fd.get("name") or "").strip(), (fd.get("callSign") or "").strip(), owners))
+    return sorted(vessels, key=lambda x: (x.name.casefold(), x.id))
 
 
-def _lookupVessel(vesselId, csvFile):
+def sameOwnerVessels(vessel: Vessel, vessels: List[Vessel]) -> List[Vessel]:
+    """Return the other vessels that have at least one owner name in common with vessel (case insensitive)."""
+    owners = {o.casefold() for o in vessel.owners}
+    return [v for v in vessels if v.id != vessel.id and owners & {o.casefold() for o in v.owners}]
+
+
+def setVesselRegister(vessels: List[Vessel]):
+    """Store the vessels from parseVessels, used by getVesselName and getVesselCallSign."""
+    _vesselRegister.clear()
+    _vesselRegister.update({v.id: (v.name, v.callSign) for v in vessels})
+
+
+def _lookupVessel(vesselId):
     """Return (name, callSign) from the vessel register, or ('', '') if not found."""
     try:
-        return _vesselRegister(csvFile).get(int(vesselId), ("", ""))
-    except (FileNotFoundError, ValueError, KeyError):
+        return _vesselRegister.get(int(vesselId), ("", ""))
+    except (TypeError, ValueError):
         return ("", "")
 
 
-def getVesselName(vesselId, csvFile=VESSEL_REG_FILE):
+def getVesselName(vesselId):
     """Return the vessel name from the vessel register, or the ID as text if not found."""
-    return _lookupVessel(vesselId, csvFile)[0] or str(vesselId)
+    return _lookupVessel(vesselId)[0] or str(vesselId)
 
 
-def getVesselCallSign(vesselId, csvFile=VESSEL_REG_FILE):
+def getVesselCallSign(vesselId):
     """Return the call sign from the vessel register, or '' if not found."""
-    return _lookupVessel(vesselId, csvFile)[1]
+    return _lookupVessel(vesselId)[1]

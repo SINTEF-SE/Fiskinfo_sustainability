@@ -28,7 +28,7 @@ PLOTS = [
     ("dhd",      "dagerPerTur", "Gj. snittlig antall dager per tur, {months} mnd perioder", "Dager", "daysPerTripList", "refDaysPerTripList", True),
     ("dhd",      "distansePerTur", "Gj. snittlig seilt distanse per tur, {months} mnd perioder", "Nautiske mil", "distancePerTripList", "refDistancePerTripList", True),
     ("dhd",      "Total distanse", "Totalt seilt distanse, {months} mnd perioder", "Nautiske mil", "myDistanceList", "refDistanceList", True),
-    ("vsme",     "UtslippPerSlagsinntekt", "Totale utslipp delt på salgsinntekt (VSME krav), {months} mnd perioder", " g CO2e / NOK", "myCO2PerRevenueList", "refCO2PerRevenueList", False),
+    ("vsme",     "UtslippPerSlagsinntekt", "Totale utslipp delt på salgsinntekt (VSME krav), {months} mnd perioder", " g CO2e / NOK", "myCO2PerRevenueList", "refCO2PerRevenueList", True),
     ("vsme",     "energi", "Energiforbruk (VSME krav), {months} mnd perioder", "MWh", "myEnergyList", "refEnergyList", False),
 ]
 

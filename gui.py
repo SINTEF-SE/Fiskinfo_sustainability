@@ -10,11 +10,12 @@ import json
 from gui_data import GUIData, checkBoxes
 from gui_helpers import MultiComboBox
 from datafangst_client import DatafangstClient
-from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group, parseVesselIds, getVesselCallSign
+from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group, parseVesselIds, setVesselRegister
 from setup_dialog import SetupDialog
 from plots import createPlots
 from datetime import datetime
 from kpi_worker import KPIWorker
+from vessel_worker import VesselWorker
 from Options import *
 import Endpoints as ep
 import os
@@ -50,6 +51,14 @@ class MainWindow(QMainWindow):
         except ValueError:
             self.vesselId = None
             self.refVesselIds = []
+        self.vesselName = str(self.settings.value("myVesselName", ""))
+        self.callSign = str(self.settings.value("myCallSign", ""))
+
+        # Vessel register from the vessels endpoint, loaded in the background by VesselWorker.
+        # None while loading, empty list if the loading failed
+        self.vessels = None
+        self.vesselError = ""
+        self._setupDialog = None    # open Innstillinger dialog, updated when the vessels are loaded
         self.inputHasChanged = True
         self.nVessels = 0
         self.actionText = ""
@@ -196,7 +205,7 @@ class MainWindow(QMainWindow):
         # Aggregation months
         self.aggEdit = QSpinBox()
         self.aggEdit.setRange(1, 24)
-        self.aggEdit.setValue(3)
+        self.aggEdit.setValue(12)
         self.aggEdit.setMinimumWidth(80)
         self.aggEdit.setMinimumHeight(30)
         self.aggEdit.setStyleSheet(f"QSpinBox {{ background-color: {BG_FIELD_COL}; color: black; }}")
@@ -207,7 +216,7 @@ class MainWindow(QMainWindow):
         # Number of periods
         self.resEdit = QSpinBox()
         self.resEdit.setRange(1, 20)
-        self.resEdit.setValue(4)
+        self.resEdit.setValue(1)
         self.resEdit.setMinimumWidth(80)
         self.resEdit.setMinimumHeight(30)
         self.resEdit.setStyleSheet(f"QSpinBox {{ background-color: {BG_FIELD_COL}; color: black; }}")
@@ -488,6 +497,46 @@ class MainWindow(QMainWindow):
         self.client = DatafangstClient(None)
         self.client.progress.connect(self.outTextEdit.append)
 
+        self.loadVessels()
+
+    # ---------------------------------
+    # Vessel register, loaded in the background
+    # ---------------------------------
+    def loadVessels(self):
+        """Start VesselWorker in a separate thread to get the vessel register from the vessels endpoint."""
+        self.vessels = None
+        self.vesselError = ""
+        self._vesselThread = QThread()
+        self._vesselWorker = VesselWorker()
+        self._vesselWorker.moveToThread(self._vesselThread)
+
+        self._vesselWorker.finished.connect(self.on_vessels_loaded)
+        self._vesselWorker.error.connect(self.on_vessels_error)
+        self._vesselThread.started.connect(self._vesselWorker.run)
+
+        for signal in (self._vesselWorker.finished, self._vesselWorker.error):
+            signal.connect(self._vesselThread.quit)
+            signal.connect(self._vesselWorker.deleteLater)
+        self._vesselThread.finished.connect(self._vesselThread.deleteLater)
+
+        self._vesselThread.start()
+
+    def on_vessels_loaded(self, vessels):
+        """Store the vessel register, and update the Innstillinger dialog if it is open."""
+        self.vessels = vessels
+        setVesselRegister(vessels)
+        self.outTextEdit.append(f"Fartøyregister lastet: {len(vessels)} fartøy")
+        if self._setupDialog is not None:
+            self._setupDialog.setVessels(vessels)
+
+    def on_vessels_error(self, message):
+        """Show why the vessel register could not be loaded. It is loaded again when Innstillinger is opened."""
+        self.vessels = []
+        self.vesselError = message
+        self.outTextEdit.append(f"Kunne ikke hente fartøyregisteret: {message}")
+        if self._setupDialog is not None:
+            self._setupDialog.setVessels([], message)
+
     # ---------------------------------
     # Track changes in input parameters
     # ---------------------------------
@@ -530,7 +579,7 @@ class MainWindow(QMainWindow):
     def getAisVms_button_clicked(self):
         """Get AIS and VMS positions (public) and show/save the response.
 
-        If 'Mitt fartøy' is checked, the call sign of my vessel from the vessel register is sent.
+        If 'Mitt fartøy' is checked, the call sign of my vessel selected in Innstillinger is sent.
         If a trip ID is given, the positions for that trip are fetched instead of the selected period.
         """
         toCsvFile = "output/aisVms.csv" if self.storeCsv.isChecked() else ""
@@ -538,9 +587,9 @@ class MainWindow(QMainWindow):
 
         callSign = None
         if self.myVessel.isChecked():
-            callSign = getVesselCallSign(self.vesselId) if self.vesselId is not None else ""
+            callSign = self.callSign if self.vesselId is not None else ""
             if not callSign and tripId is None:
-                self.outTextEdit.append(f"Fant ikke kallesignal for fartøy {self.vesselId} i {VESSEL_REG_FILE}")
+                self.outTextEdit.append(f"Fartøy {self.vesselId} har ikke kallesignal. Velg fartøy i Innstillinger.")
                 return
             self.outTextEdit.append(f"Kallesignal: {callSign or '–'}")
         if tripId is not None:
@@ -788,19 +837,34 @@ class MainWindow(QMainWindow):
     # Setup: my vessel and reference group
     # -------------------------
     def setup_button_clicked(self):
-        """Open the Innstillinger dialog, and store the selected vessel and reference group."""
-        dialog = SetupDialog(self.vesselId, self.refVesselIds, self)
-        if dialog.exec() != QDialog.Accepted:
+        """Open the Innstillinger dialog, and store the selected vessel and reference group.
+
+        If the vessel register could not be loaded at start up, it is loaded again.
+        """
+        if self.vessels == []:
+            self.loadVessels()
+
+        dialog = SetupDialog(self.vesselId, self.vesselName, self.callSign, self.refVesselIds, self.vessels, self)
+        self._setupDialog = dialog
+        try:
+            accepted = dialog.exec() == QDialog.Accepted
+        finally:
+            self._setupDialog = None
+        if not accepted:
             return
 
         self.vesselId = dialog.myVesselId
+        self.vesselName = dialog.myVesselName
+        self.callSign = dialog.myCallSign
         self.refVesselIds = dialog.refVesselIds
         self.settings.setValue("myVesselId", str(self.vesselId))
+        self.settings.setValue("myVesselName", self.vesselName)
+        self.settings.setValue("myCallSign", self.callSign)
         self.settings.setValue("refVesselIds", ",".join(map(str, self.refVesselIds)))
 
         self.inputChanged()     # new vessels → KPIs must be recalculated
         refText = f"{len(self.refVesselIds)} fartøy" if self.refVesselIds else "alle fartøy som passer med filtrene"
-        self.outTextEdit.append(f"Mitt fartøy: {self.vesselId}, referansegruppe: {refText}")
+        self.outTextEdit.append(f"Mitt fartøy: {self.vesselName} ({self.vesselId}, {self.callSign or '–'}), referansegruppe: {refText}")
 
     # -------------------------
     # KPI calculate button handler
@@ -929,7 +993,13 @@ class MainWindow(QMainWindow):
     # Window close
     # -------------------------
     def closeEvent(self, event):
-        """Accept the close event."""
+        """Wait for the vessel register thread if it is still running, and accept the close event."""
+        try:
+            if self._vesselThread.isRunning():
+                self._vesselThread.quit()
+                self._vesselThread.wait(5000)
+        except RuntimeError:
+            pass                # thread already finished and deleted
         event.accept()
 
 
