@@ -4,26 +4,48 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 import re
+from collections import Counter
 from utility import parseVesselIds, sameOwnerVessels, Vessel
 from vessel_worker import VESSEL_TIMEOUT
 from Options import *
 
 
-def _vesselLabel(vesselId: int, name: str, callSign: str) -> str:
-    """Text shown in the search list. Call sign and ID separate vessels with the same name."""
-    return f"{name}  ({callSign or '–'}, {vesselId})"
+def _vesselLabels(vessels: list[Vessel]) -> dict[int, str]:
+    """Return a unique label 'NAME (owner)' per vessel, used in the search list and the reference group.
+
+    If two vessels get the same label, the call sign is added, and if that is not enough, the Fiskeridir ID.
+    Vessels without name get no label.
+    """
+    named = [v for v in vessels if v.name]
+
+    def owner(v):
+        return ", ".join(v.owners) or "ukjent eier"
+
+    labels = {v.id: f"{v.name} ({owner(v)})" for v in named}
+    for extra in (lambda v: v.callSign or str(v.id), lambda v: str(v.id)):
+        count = Counter(labels.values())
+        for v in named:
+            if count[labels[v.id]] > 1:
+                labels[v.id] = f"{v.name} ({owner(v)}, {extra(v)})"
+    return labels
 
 
-def _parseRefText(text: str) -> list[int]:
+def _parseRefText(text: str, idByLabel: dict[str, int]) -> list[int]:
     """Return the vessel IDs in the reference group text.
 
-    A line can be 'NAME (ID)' as written by the dialog, or one or more IDs separated by commas or spaces.
-    Duplicates are removed and the order is kept. Raises ValueError with the offending text if an ID is not a whole number.
+    A line can be a label 'NAME (owner)' as written by the dialog, 'NAME (ID)', or one or more IDs
+    separated by commas or spaces. Duplicates are removed and the order is kept.
+    Raises ValueError with the offending text if a line is not a known vessel or a whole number.
     """
     ids = []
     for line in text.splitlines():
-        m = re.search(r"\((\d+)\)\s*$", line)
-        for vid in [int(m.group(1))] if m else parseVesselIds(line):
+        line = line.strip()
+        if line in idByLabel:
+            found = [idByLabel[line]]
+        else:
+            m = re.search(r"\((\d+)\)$", line)
+            found = [int(m.group(1))] if m else parseVesselIds(line)
+        for vid in found:
             if vid not in ids:
                 ids.append(vid)
     return ids
@@ -54,7 +76,8 @@ class SetupDialog(QDialog):
         self.refVesselIds = list(refVesselIds)
         self._vessels = []      # vessel register
         self._byId = {}         # {id: Vessel}
-        self._labels = {}       # {label in search list: Vessel}
+        self._labels = {}       # {label 'NAME (owner)': Vessel}
+        self._labelById = {}    # {id: label 'NAME (owner)'}
 
         self.setWindowTitle("Innstillinger")
         self.setMinimumWidth(420)
@@ -90,7 +113,7 @@ class SetupDialog(QDialog):
         self.refEdit = QPlainTextEdit("\n".join(str(i) for i in refVesselIds))
         self.refEdit.setMinimumHeight(150)
         self.refEdit.setStyleSheet(f"QPlainTextEdit {{ background-color: {BG_FIELD_COL}; color: black; }}")
-        self.refEdit.setToolTip("Fartøyene i referansegruppen, ett per linje som «NAVN (ID)».\n"
+        self.refEdit.setToolTip("Fartøyene i referansegruppen, ett per linje som «NAVN (eier)».\n"
                                 "Du kan også skrive bare Fiskeridir-ID, skilt med komma, mellomrom eller linjeskift")
         form.addRow("Referansegruppe:", self.refEdit)
 
@@ -101,13 +124,13 @@ class SetupDialog(QDialog):
         form.addRow("", self.refStatus)
 
         if myVesselId is not None:
-            self.myVesselSearch.setText(_vesselLabel(myVesselId, myVesselName, myCallSign))
+            self.myVesselSearch.setText(myVesselName)       # replaced by 'NAME (owner)' when the register is loaded
         self.showSelectedVessel()
         self.setVessels(vessels)
 
         info = QLabel("Referansegruppen fylles ut med de andre fartøyene til samme eier\n"
                       "når du velger fartøy, og kan endres etterpå.\n"
-                      "Skriv «NAVN (ID)» per linje, eller bare ID-er skilt med komma,\n"
+                      "Skriv «NAVN (eier)» per linje, eller bare ID-er skilt med komma,\n"
                       "mellomrom eller linjeskift.\n"
                       "Tom referansegruppe betyr alle fartøy som passer med valgt\n"
                       "lengdegruppe, redskap og art.")
@@ -147,9 +170,16 @@ class SetupDialog(QDialog):
             self.registerStatus.setStyleSheet("QLabel { color: #B00020; }")
             return
 
+        # Read the reference group with the old labels before they are replaced
+        try:
+            refIds = _parseRefText(self.refEdit.toPlainText(), self._idByLabel())
+        except ValueError:
+            refIds = None       # the user has written something that can not be read, keep the text
+
         self._vessels = vessels
         self._byId = {v.id: v for v in vessels}
-        self._labels = {_vesselLabel(v.id, v.name, v.callSign): v for v in vessels if v.name}
+        self._labelById = _vesselLabels(vessels)
+        self._labels = {label: self._byId[vid] for vid, label in self._labelById.items()}
         completer = QCompleter(list(self._labels), self)
         completer.setCaseSensitivity(Qt.CaseInsensitive)
         completer.setFilterMode(Qt.MatchContains)       # "SJØ" also finds "HAVSJØ"
@@ -159,12 +189,16 @@ class SetupDialog(QDialog):
 
         self._form.setRowVisible(self.registerStatus, False)
         self.showSelectedVessel()       # the owner is known now
+        if self.myVesselId in self._labelById:
+            self.myVesselSearch.setText(self._labelById[self.myVesselId])
 
-        # Show the names in the reference group, unless the user has written something that can not be read
-        try:
-            self.refEdit.setPlainText(self._refText(_parseRefText(self.refEdit.toPlainText())))
-        except ValueError:
-            pass
+        # Show 'NAME (owner)' in the reference group
+        if refIds is not None:
+            self.refEdit.setPlainText(self._refText(refIds))
+
+    def _idByLabel(self) -> dict[str, int]:
+        """Return {label: id} for the labels shown in the dialog."""
+        return {label: vid for vid, label in self._labelById.items()}
 
     def vesselSelected(self, label: str):
         """Store the vessel selected in the search list, show it, and fill the reference group from its owner."""
@@ -192,12 +226,8 @@ class SetupDialog(QDialog):
             self.refStatus.setText(f"Referansegruppen er fylt ut med {len(others)} fartøy fra {owners}.")
 
     def _refText(self, ids: list[int]) -> str:
-        """Return the reference group as one 'NAME (ID)' line per vessel, or only the ID if the name is not known."""
-        lines = []
-        for vid in ids:
-            vessel = self._byId.get(vid)
-            lines.append(f"{vessel.name} ({vid})" if vessel and vessel.name else str(vid))
-        return "\n".join(lines)
+        """Return the reference group as one 'NAME (owner)' line per vessel, or only the ID if the name is not known."""
+        return "\n".join(self._labelById.get(vid, str(vid)) for vid in ids)
 
     def vesselTextEdited(self, text: str):
         """Clear the selected vessel when the search text is changed by the user."""
@@ -240,9 +270,10 @@ class SetupDialog(QDialog):
             return
 
         try:
-            refIds = _parseRefText(self.refEdit.toPlainText())
+            refIds = _parseRefText(self.refEdit.toPlainText(), self._idByLabel())
         except ValueError as e:
-            QMessageBox.warning(self, "Innstillinger", f"Ugyldig ID i referansegruppen: «{e}»\nBruk bare tall.")
+            QMessageBox.warning(self, "Innstillinger", f"Ukjent fartøy i referansegruppen: «{e}»\n"
+                                                       "Velg «NAVN (eier)» slik det ble fylt ut, eller skriv Fiskeridir-ID.")
             return
 
         self.refVesselIds = refIds

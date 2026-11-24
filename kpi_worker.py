@@ -24,7 +24,7 @@ class KPIWorker(QObject):
         try:
             self.progress.emit("Beregner perioder …")
             periodArray = getPeriodDates(self.kpiData)
-
+        
             self.progress.emit("Henter turer …")
             nVessels, tripsArray = getAllTripsInPeriods(ep.E_TRIPS, self.kpiData, periodArray)
 

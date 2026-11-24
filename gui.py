@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import (
     QMainWindow, QToolBar, QCheckBox, QWidget, QPushButton, QLabel,
     QDateEdit, QLineEdit, QSpinBox, QTextEdit, QMessageBox, QSizePolicy, QHBoxLayout, QFormLayout, QVBoxLayout,
-    QDialog
+    QDialog, QDialogButtonBox, QDoubleSpinBox
 )
 from PySide6.QtGui import QAction, QIcon, QRegularExpressionValidator
 from PySide6.QtCore import QSize, QDate, Qt, QThread, QSettings, QRegularExpression
@@ -10,13 +10,15 @@ import json
 from gui_data import GUIData, checkBoxes
 from gui_helpers import MultiComboBox
 from datafangst_client import DatafangstClient
-from utility import getLengthGroups, getGearGroups, splitCatchLocation, norsk_length_group, parseVesselIds, setVesselRegister
+from utility import getLengthGroups, getGearGroups, getPeriodDates, splitCatchLocation, norsk_length_group, parseVesselIds, setVesselRegister
 from setup_dialog import SetupDialog
 from plots import createPlots
 from datetime import datetime
 from kpi_worker import KPIWorker
 from vessel_worker import VesselWorker
 from Options import *
+from KPI import getAllTripsInPeriods, _sumTrips
+from report_excel import RapportData, writeRapportExcel
 import Endpoints as ep
 import os
 
@@ -487,10 +489,15 @@ class MainWindow(QMainWindow):
         pef_action.triggered.connect(self.pef_button_clicked)
         pef_menu.addAction(pef_action)
 
-        # --- Setup ---
-        setup_action = QAction(QIcon("AppIcons/user.png"), "&Innstillinger", self)
+        # --- Innstillinger sub-menus ---
+        setup_action = QAction(QIcon("AppIcons/user.png"), "&Velg Fartøy", self)
         setup_action.triggered.connect(self.setup_button_clicked)
         setup_menu.addAction(setup_action)
+
+        rapport_action = QAction(QIcon("AppIcons/user.png"), "&Data for rapportering", self)
+        rapport_action.triggered.connect(self.rapportInfo_button_clicked)
+        setup_menu.addAction(rapport_action)
+
 
 
         # shared client
@@ -866,6 +873,225 @@ class MainWindow(QMainWindow):
         refText = f"{len(self.refVesselIds)} fartøy" if self.refVesselIds else "alle fartøy som passer med filtrene"
         self.outTextEdit.append(f"Mitt fartøy: {self.vesselName} ({self.vesselId}, {self.callSign or '–'}), referansegruppe: {refText}")
 
+    # -------------------------
+    # Setup: annual data for reporting
+    # -------------------------
+    def rapportInfo_button_clicked(self):
+        """Open a dialog where the user enters total fuel consumption and total
+        revenue for one year. The values are stored in settings.ini per year.
+        """
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Data for rapportering")
+
+        yearSpin = QSpinBox(dialog)
+        yearSpin.setRange(2000, 2100)
+        yearSpin.setValue(datetime.now().year - 1)
+
+        fuelSpin = QDoubleSpinBox(dialog)
+        fuelSpin.setRange(0, 1e10)
+        fuelSpin.setDecimals(0)
+        fuelSpin.setGroupSeparatorShown(True)
+        fuelSpin.setSuffix(" liter")
+
+        revenueSpin = QDoubleSpinBox(dialog)
+        revenueSpin.setRange(0, 1e12)
+        revenueSpin.setDecimals(0)
+        revenueSpin.setGroupSeparatorShown(True)
+        revenueSpin.setSuffix(" kr")
+
+        def amountSpin(suffix: str) -> QDoubleSpinBox:
+            """Spin box for a whole, non-negative amount with a unit suffix."""
+            spin = QDoubleSpinBox(dialog)
+            spin.setRange(0, 1e12)
+            spin.setDecimals(0)
+            spin.setGroupSeparatorShown(True)
+            spin.setSuffix(suffix)
+            return spin
+
+        shorePowerSpin = amountSpin(" kWh")
+        lngSpin = amountSpin(" kg")
+        lbgSpin = amountSpin(" kg")
+
+        companyCheck = QCheckBox("Tallene gjelder hele rederiet", dialog)
+
+        def loadYear(year: int):
+            """Show stored values for the selected year (0 if none)."""
+            fuelSpin.setValue(float(self.settings.value(f"rapport/{year}/fuel", 0) or 0))
+            revenueSpin.setValue(float(self.settings.value(f"rapport/{year}/revenue", 0) or 0))
+            shorePowerSpin.setValue(float(self.settings.value(f"rapport/{year}/shorePower", 0) or 0))
+            lngSpin.setValue(float(self.settings.value(f"rapport/{year}/lng", 0) or 0))
+            lbgSpin.setValue(float(self.settings.value(f"rapport/{year}/lbg", 0) or 0))
+            companyCheck.setChecked(str(self.settings.value(f"rapport/{year}/company", "false")).lower() == "true")
+
+        yearSpin.valueChanged.connect(loadYear)
+        loadYear(yearSpin.value())
+
+        # Selected vessel and its owner (rederi). The owner is only known when the vessel register is loaded.
+        vesselLabel = QLabel((self.vesselName or "–") if self.vesselId is not None else "Ikke valgt (velg i Innstillinger)", dialog)
+        vessel = next((v for v in self.vessels or [] if v.id == self.vesselId), None)
+        owners = ", ".join(vessel.owners) if vessel else ""
+        ownerLabel = QLabel(owners, dialog)
+
+        form = QFormLayout()
+        form.addRow("Fartøy:", vesselLabel)
+        # The vessel is greyed out when the numbers apply to the whole company
+        for w in (vesselLabel, form.labelForField(vesselLabel)):
+            w.setDisabled(companyCheck.isChecked())
+            companyCheck.toggled.connect(w.setDisabled)
+        if owners:
+            form.addRow("Rederi:", ownerLabel)
+            # The owner is greyed out unless the numbers apply to the whole company
+            for w in (ownerLabel, form.labelForField(ownerLabel)):
+                w.setEnabled(companyCheck.isChecked())
+                companyCheck.toggled.connect(w.setEnabled)
+        form.addRow("År:", yearSpin)
+        form.addRow("Totalt drivstofforbruk:", fuelSpin)
+        form.addRow("Landstrøm:", shorePowerSpin)
+        form.addRow("LNG:", lngSpin)
+        form.addRow("LBG:", lbgSpin)
+        form.addRow("Total omsetning:", revenueSpin)
+        form.addRow("", companyCheck)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, parent=dialog)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+
+        # "Beregn bærekraftstall" saves the values and closes the dialog, then starts the calculation
+        calcButton = buttons.addButton("Beregn bærekraftstall", QDialogButtonBox.ActionRole)
+        startCalc = []
+        calcButton.clicked.connect(lambda: (startCalc.append(True), dialog.accept()))
+
+        layout = QVBoxLayout(dialog)
+        layout.addLayout(form)
+        layout.addWidget(buttons)
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        self.rapportYear = yearSpin.value()
+        self.rapportFuel = fuelSpin.value()
+        self.rapportRevenue = revenueSpin.value()
+        self.settings.setValue(f"rapport/{self.rapportYear}/fuel", self.rapportFuel)
+        self.rapportCompany = companyCheck.isChecked()
+        self.settings.setValue(f"rapport/{self.rapportYear}/revenue", self.rapportRevenue)
+        self.settings.setValue(f"rapport/{self.rapportYear}/company", "true" if self.rapportCompany else "false")
+        self.rapportShorePower = shorePowerSpin.value()     # kWh
+        self.rapportLNG = lngSpin.value()                   # kg
+        self.rapportLBG = lbgSpin.value()                   # kg
+        self.settings.setValue(f"rapport/{self.rapportYear}/shorePower", self.rapportShorePower)
+        self.settings.setValue(f"rapport/{self.rapportYear}/lng", self.rapportLNG)
+        self.settings.setValue(f"rapport/{self.rapportYear}/lbg", self.rapportLBG)
+
+        scope = "hele rederiet" if self.rapportCompany else "fartøyet"
+        self.outTextEdit.append(
+            f"Rapportering {self.rapportYear} ({scope}): drivstoff {self.rapportFuel:,.0f} liter, "
+            f"landstrøm {self.rapportShorePower:,.0f} kWh, LNG {self.rapportLNG:,.0f} kg, "
+            f"LBG {self.rapportLBG:,.0f} kg, "
+            f"omsetning {self.rapportRevenue:,.0f} kr".replace(",", " ")
+        )
+
+        if startCalc:
+            self.beregnBaerekraftstall()
+
+    def beregnBaerekraftstall(self):
+        """Calculate sustainability figures from the reporting data
+        (self.rapportYear, self.rapportFuel, self.rapportRevenue, self.rapportCompany).
+
+        TODO: the calculations are not implemented yet.
+        """
+    
+        myData = GUIData(
+            endDate=QDate(self.rapportYear, 12, 31),
+            lengthG="",
+            gearG="",
+            specG="",
+            locG="",
+            span=12,
+            noPeriods=1,
+            myVesselId=self.vesselId,
+            refVesselIds=tuple(self.refVesselIds),
+        )
+        
+        periodArray = getPeriodDates(myData)
+        nVessels, tripsArray = getAllTripsInPeriods(ep.E_TRIPS, myData, periodArray)
+
+        noMyTrips = [len(period[0]) for period in tripsArray]
+        noAllTrips = [len(period[1]) for period in tripsArray]
+        print(f"Antall turer for {self.rapportYear}: {noMyTrips} (mitt fartøy), {noAllTrips} (alle fartøy)")
+
+        myTrips, refTrips = tripsArray[0]
+        
+        s_my = _sumTrips(myTrips)
+        totMyCatch    = s_my["weight"]      # kg
+        totMyDistance = s_my["distance"]    # nautiske mil (allerede delt på NM)
+
+        s_ref = _sumTrips(refTrips)
+        totRefCatch    = s_ref["weight"]      # kg
+        totRefDistance = s_ref["distance"]    # nautiske mil (allerede delt på NM)
+
+        if self.rapportCompany:
+            totCatch = totMyCatch + totRefCatch
+            totDistance = totMyDistance + totRefDistance
+            nTrips = len(myTrips) + len(refTrips)
+        else:
+            totCatch = totMyCatch
+            totDistance = totMyDistance
+            nTrips = len(myTrips)
+
+        fossileFuel = self.rapportFuel *FUEL_FACTOR_BY_YEAR.get(self.rapportYear, FUEL_FACTOR_DEFAULT) # liter
+        bioFuel = self.rapportFuel - fossileFuel
+        totCO2 = fossileFuel * CO2_FACTOR  # kg CO2 per liter diesel 
+        revenue = self.rapportRevenue  # kr
+        totCO2perCatch = totCO2 *1000 / totCatch  if totCatch > 0 else 0            # kg CO2 per tonn fangst
+        totCO2perRevenue = totCO2 / revenue if revenue > 0 else 0                   # kg CO2 per kr
+        fuelPerCatch = self.rapportFuel *1000 / totCatch if totCatch > 0 else 0     # FUI: liter drivstoff per tonn fangst
+
+
+        print(f"Total distanse for {self.rapportYear}: {totDistance:,.0f} nm")
+        print(f"Total fangst for {self.rapportYear}: {totCatch:,.0f} kg")
+        print(f"Total CO2-utslipp for {self.rapportYear}: {totCO2:,.0f} kg")
+        print(f"CO2-utslipp per fangst for {self.rapportYear}: {totCO2perCatch:,.0f} kg/tonn")
+        print(f"CO2-utslipp per omsetning for {self.rapportYear}: {totCO2perRevenue*1000:,.0f} g/kr")
+        print(f"Drivstoffbruk per fangst for {self.rapportYear}: {fuelPerCatch:,.0f} liter/tonn")
+
+        if self.rapportCompany:
+            vessel = next((v for v in self.vessels or [] if v.id == self.vesselId), None)
+            name = ", ".join(vessel.owners) if vessel and vessel.owners else self.vesselName
+        else:
+            name = self.vesselName
+
+        self.lagreRapportExcel(RapportData(
+            year=self.rapportYear,
+            name=name,
+            company=self.rapportCompany,
+            electricityMWh=self.rapportShorePower / 1000,
+            dieselL=self.rapportFuel,
+            fossilL=fossileFuel,
+            bioL=bioFuel,
+            lngKg=self.rapportLNG + self.rapportLBG,
+            lbgKg=self.rapportLBG,
+            co2Tonn=totCO2 / 1000,
+            distanceNm=totDistance,
+            nTrips=nTrips,
+            catchTonn=totCatch / 1000,
+            fui=fuelPerCatch,
+            intensityCatch=totCO2perCatch,
+            intensityRevenue=totCO2perRevenue,
+        ))
+
+    def lagreRapportExcel(self, data: RapportData):
+        """Save the sustainability figures in output/Baerekraft_<year>_<name>.xlsx."""
+        os.makedirs(OUTDIR, exist_ok=True)
+        safeName = "".join(c if c.isalnum() else "_" for c in data.name).strip("_") or "rapport"
+        path = os.path.join(OUTDIR, f"Baerekraft_{data.year}_{safeName}.xlsx")
+        try:
+            writeRapportExcel(path, data)
+        except PermissionError:
+            QMessageBox.warning(self, "Lagre rapport", f"Kunne ikke skrive {path}.\nLukk filen i Excel og prøv igjen.")
+            return
+        self.outTextEdit.append(f"Bærekraftstall for {data.year} lagret i {path}")
+
+    
     # -------------------------
     # KPI calculate button handler
     # -------------------------
