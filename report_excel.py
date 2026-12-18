@@ -24,6 +24,7 @@ class RapportData:
     nTrips: int
     catchTonn: float        # tonn rundvekt
     fui: float              # liter drivstoff / tonn fangst
+    eeoi: float             # g CO2-ekv. / (tonn fangst x nautiske mil)
     intensityCatch: float   # kg CO2-ekv. / tonn fangst
     intensityRevenue: float  # kg CO2-ekv. / NOK
 
@@ -109,13 +110,19 @@ def writeRapportExcel(path: str, d: RapportData):
         ("Antall turer",                      d.nTrips,           INT_FMT,  "turer", False),
         ("Fangstmengde",                      d.catchTonn,        INT_FMT,  "tonn (rundvekt)", False),
         ("Drivstoffintensitet (FUI*)",        d.fui,              "0.0",    "liter drivstoff/tonn fangst", False),
+        ("Utslipp per tonn og nm (EEOI**)",   d.eeoi,             "0.00",   _co2("g ", "-ekv./(tonn fangst x nautiske mil)"), False),
         ("Klimagassintensitet fangst",        d.intensityCatch,   "0.00",   _co2("kg ", "-ekv./tonn fangst"), False),
         ("Klimagassintensitet omsetning",     d.intensityRevenue, "0.000",  _co2("kg ", "-ekv./NOK"), False),
-    ], separators={0, 1, 2, 3, 4})
+    ], separators={0, 1, 2, 3, 4, 5})
 
-    note = ws.cell(last + 2, 2, "* FUI: Fuel Use Intensity")
-    note.font = Font(italic=True, size=9)
-    note = ws.cell(last + 3, 2, "CO₂-utslippet omfatter bare fossil diesel (LNG og elektrisitet er ikke med)")
-    note.font = Font(italic=True, size=9)
+    notes = [
+        "* FUI: Fuel Use Intensity",
+        "** EEOI: Energy Efficiency Operational Indicator. Dette er en dårlig indikator for fiskefartøy:",
+        "     EEOI er laget for fraktefartøy som frakter last fra A til B. Et fiskefartøy seiler ofte langt uten fangst om bord,",
+        "     og distansen på feltet sier lite om hvor effektivt det fisker.",
+        "CO₂-utslippet omfatter bare fossil diesel (LNG og elektrisitet er ikke med)",
+    ]
+    for i, text in enumerate(notes):
+        ws.cell(last + 2 + i, 2, text).font = Font(italic=True, size=9)
 
     wb.save(path)

@@ -103,7 +103,7 @@ class SetupDialog(QDialog):
 
         # Fiskeridir ID and call sign of the selected vessel (read only)
         self.myVesselIdField = self._readOnlyField("Fiskeridirektoratets fartøy-ID for valgt fartøy")
-        form.addRow("Fiskeridir-ID:", self.myVesselIdField)
+        form.addRow("Fartøy-ID:", self.myVesselIdField)
         self.myCallSignField = self._readOnlyField("Kallesignal for valgt fartøy")
         form.addRow("Kallesignal:", self.myCallSignField)
         self.myOwnerField = self._readOnlyField("Registrert eier av valgt fartøy")

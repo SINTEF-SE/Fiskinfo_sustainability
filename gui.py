@@ -1032,10 +1032,12 @@ class MainWindow(QMainWindow):
         if self.rapportCompany:
             totCatch = totMyCatch + totRefCatch
             totDistance = totMyDistance + totRefDistance
+            weightXdistance = s_my["weightXdistance"] + s_ref["weightXdistance"]   # tonn * nm
             nTrips = len(myTrips) + len(refTrips)
         else:
             totCatch = totMyCatch
             totDistance = totMyDistance
+            weightXdistance = s_my["weightXdistance"]                             # tonn * nm
             nTrips = len(myTrips)
 
         fossileFuel = self.rapportFuel *FUEL_FACTOR_BY_YEAR.get(self.rapportYear, FUEL_FACTOR_DEFAULT) # liter
@@ -1045,14 +1047,16 @@ class MainWindow(QMainWindow):
         totCO2perCatch = totCO2 *1000 / totCatch  if totCatch > 0 else 0            # kg CO2 per tonn fangst
         totCO2perRevenue = totCO2 / revenue if revenue > 0 else 0                   # kg CO2 per kr
         fuelPerCatch = self.rapportFuel *1000 / totCatch if totCatch > 0 else 0     # FUI: liter drivstoff per tonn fangst
+        eeoi = totCO2 *1000 / weightXdistance if weightXdistance > 0 else 0         # EEOI: g CO2 per tonn NM
 
 
-        print(f"Total distanse for {self.rapportYear}: {totDistance:,.0f} nm")
-        print(f"Total fangst for {self.rapportYear}: {totCatch:,.0f} kg")
-        print(f"Total CO2-utslipp for {self.rapportYear}: {totCO2:,.0f} kg")
-        print(f"CO2-utslipp per fangst for {self.rapportYear}: {totCO2perCatch:,.0f} kg/tonn")
-        print(f"CO2-utslipp per omsetning for {self.rapportYear}: {totCO2perRevenue*1000:,.0f} g/kr")
-        print(f"Drivstoffbruk per fangst for {self.rapportYear}: {fuelPerCatch:,.0f} liter/tonn")
+        self.outTextEdit.append(f"Total distanse : {totDistance:,.0f} nm")
+        self.outTextEdit.append(f"Total fangst : {totCatch:,.0f} kg")
+        self.outTextEdit.append(f"Total CO2-utslipp : {totCO2:,.0f} kg")
+        self.outTextEdit.append(f"CO2-utslipp per fangst : {totCO2perCatch:,.0f} kg/tonn")
+        self.outTextEdit.append(f"CO2-utslipp per omsetning : {totCO2perRevenue*1000:,.0f} g/kr")
+        self.outTextEdit.append(f"Drivstoffbruk per fangst : {fuelPerCatch:,.0f} liter/tonn")
+        self.outTextEdit.append(f"EEOI : {eeoi:,.0f} g CO2/tonn NM")   
 
         if self.rapportCompany:
             vessel = next((v for v in self.vessels or [] if v.id == self.vesselId), None)
@@ -1075,6 +1079,7 @@ class MainWindow(QMainWindow):
             nTrips=nTrips,
             catchTonn=totCatch / 1000,
             fui=fuelPerCatch,
+            eeoi=eeoi,
             intensityCatch=totCO2perCatch,
             intensityRevenue=totCO2perRevenue,
         ))
